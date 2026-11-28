@@ -1,0 +1,42 @@
+:root { color-scheme: light; font-family: -apple-system, BlinkMacSystemFont, "Hiragino Kaku Gothic ProN", "Yu Gothic", Meiryo, sans-serif; color: #222; background: #f8f7f5; font-synthesis: none; }
+* { box-sizing: border-box; }
+body { margin: 0; }
+[hidden] { display: none !important; }
+a { color: inherit; text-underline-offset: 3px; }
+.review-photo-page { width: min(100%, 560px); margin: 0 auto; padding: 42px 20px 32px; }
+.review-photo-header { text-align: center; margin-bottom: 28px; }
+.review-photo-brand { display: inline-block; margin-bottom: 24px; font-family: Optima, Georgia, serif; font-size: 30px; letter-spacing: .15em; text-decoration: none; }
+.review-photo-header h1 { font-size: 21px; line-height: 1.5; font-weight: 500; margin: 0 0 12px; }
+.review-photo-header p { font-size: 13px; line-height: 1.8; color: #666; margin: 0; }
+.review-photo-card { background: #fff; border: 1px solid #e7e2da; border-radius: 14px; padding: 26px 24px; }
+.review-photo-label { font-size: 11px; color: #666; letter-spacing: .04em; margin: 0 0 8px; }
+.review-photo-card h2 { font-size: 17px; font-weight: 500; line-height: 1.65; overflow-wrap: anywhere; margin: 0 0 20px; }
+.review-photo-card h3 { font-size: 14px; font-weight: 600; line-height: 1.65; margin: 0 0 10px; }
+.review-photo-status { display: inline-block; margin: 0 0 10px; border-radius: 6px; font-size: 13px; font-weight: 600; padding: 7px 12px; background: #f0eeeb; }
+.review-photo-status[data-status="pending"] { color: #795100; background: #fff2d6; }
+.review-photo-status[data-status="approved"] { color: #1d6544; background: #e9f4ee; }
+.review-photo-status[data-status="rejected"] { color: #9c3021; background: #fff0eb; }
+.review-photo-description { font-size: 13px; line-height: 1.9; color: #555; margin: 0 0 18px; white-space: pre-wrap; }
+.review-photo-rejection { padding: 17px; background: #faf6f0; border-left: 3px solid #caa774; border-radius: 5px; margin: 20px 0; }
+.review-photo-rejection p { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.85; margin: 0; }
+.review-photo-figure { margin: 22px 0; }
+.review-photo-figure img { display: block; width: 100%; height: auto; max-height: 340px; object-fit: contain; border-radius: 8px; border: 1px solid #eee; background: #fafafa; }
+.review-photo-figure figcaption { font-size: 11px; text-align: center; color: #666; padding-top: 8px; }
+#photo-resubmit-form { margin-top: 30px; border-top: 1px solid #e9e4dc; padding-top: 24px; }
+#photo-resubmit-form label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 10px; }
+#photo-resubmit-form label span { font-weight: 400; }
+#photo-file { max-width: 100%; width: 100%; min-height: 44px; font: inherit; font-size: 13px; }
+#photo-file::file-selector-button { border: 1px solid #bbb; border-radius: 6px; background: white; padding: 10px 12px; margin-right: 8px; color: #222; font: inherit; cursor: pointer; }
+.review-photo-help { font-size: 11px; color: #666; line-height: 1.7; margin: 8px 0; }
+.review-photo-policy { font-size: 12px; color: #555; line-height: 1.9; background: #f6f5f2; padding: 14px; border-radius: 8px; margin: 22px 0 18px; }
+#photo-submit { width: 100%; border: 0; border-radius: 8px; background: #111; color: #fff; font: inherit; font-size: 14px; min-height: 48px; padding: 13px 18px; cursor: pointer; }
+#photo-submit:disabled { background: #777; cursor: wait; }
+.review-photo-secondary { min-height: 44px; font: inherit; font-size: 13px; background: #fff; border: 1px solid #bbb; border-radius: 7px; padding: 10px 14px; cursor: pointer; margin-top: 12px; }
+.review-photo-feedback { color: #9c3021; font-size: 13px; line-height: 1.85; white-space: pre-wrap; overflow-wrap: anywhere; margin: 18px 0 0; }
+.review-photo-feedback:empty { display: none; }
+.review-photo-feedback.is-success { color: #1d6544; }
+.review-photo-footer { padding: 23px 6px 0; color: #666; font-size: 11px; line-height: 1.9; text-align: center; }
+.review-photo-footer p { margin: 0 0 14px; }
+.review-photo-footer > a { display: inline-block; margin: 0 0 16px; font-size: 13px; color: #222; }
+:focus-visible { outline: 3px solid #a88757; outline-offset: 3px; }
+@media (max-width: 380px) { .review-photo-page { padding: 28px 14px; } .review-photo-card { padding: 22px 18px; } .review-photo-header h1 { font-size: 19px; } }
