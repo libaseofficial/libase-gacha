@@ -5,7 +5,10 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "check": "node --check server.js"
+    "check": "node --check server.js",
+    "test:review-photos": "node --test review-photos/test.mjs",
+    "test:review-photo-ui": "node --test test/review-photo-ui.test.mjs shopify-theme/qa/photo-review-ui.test.mjs",
+    "test:review-photo-all": "node --test review-photos/test.mjs test/review-photo-ui.test.mjs shopify-theme/qa/photo-review-ui.test.mjs"
   },
   "dependencies": {
     "better-sqlite3": "^12.8.0",
@@ -14,6 +17,11 @@
     "express-basic-auth": "^1.2.1",
     "helmet": "^8.1.0",
     "multer": "^2.1.1",
+    "nodemailer": "^7.0.13",
     "pg": "^8.20.0"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.3.16",
+    "jsdom": "^31.0.1"
   }
 }
