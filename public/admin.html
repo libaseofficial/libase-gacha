@@ -4,6 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>LIBASE ポイント管理画面</title>
+<meta name="referrer" content="no-referrer">
+<link rel="stylesheet" href="/admin-review-photos.css">
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body { font-family: -apple-system, sans-serif; background: #f5f5f5; color: #333; }
@@ -217,7 +219,21 @@
     </div>
 
     <div class="card">
-      <h2>レビュー一覧</h2>
+      <h2>レビュー一覧・写真審査</h2>
+      <p class="photo-review-guide">写真は、購入した商品が確認できるかを審査してください。評価の星数や感想の良し悪しは問いません。写真付きレビューの1,000ポイントは承認後に付与します。</p>
+      <div class="photo-review-toolbar">
+        <label for="photo-review-filter">写真の状態</label>
+        <select id="photo-review-filter">
+          <option value="all">すべてのレビュー</option>
+          <option value="pending">写真の審査待ち</option>
+          <option value="rejected">写真の差し戻し</option>
+          <option value="approved">写真の承認済み</option>
+        </select>
+        <button type="button" class="btn btn-edit" id="photo-review-refresh">更新</button>
+        <span id="photo-review-count" aria-live="polite"></span>
+      </div>
+      <p id="photo-email-config" class="photo-review-message" role="status"></p>
+      <p id="photo-review-feedback" class="photo-review-message" role="status" aria-live="polite"></p>
       <div style="overflow-x:auto;">
         <table style="min-width:900px;">
           <thead>
@@ -228,7 +244,8 @@
               <th style="min-width:100px;">評価</th>
               <th style="min-width:180px;">内容</th>
               <th style="min-width:80px;">返信</th>
-              <th style="min-width:60px;">状態</th>
+              <th style="min-width:80px;">本文の公開</th>
+              <th style="min-width:210px;">写真審査・ポイント</th>
               <th style="min-width:220px;">操作</th>
             </tr>
           </thead>
@@ -428,6 +445,7 @@
       <div class="form-group" style="grid-column: span 2;">
         <label>画像URL（任意）</label>
         <input type="text" id="edit-review-image-url" placeholder="https://...">
+        <p id="edit-review-photo-note" class="photo-review-note" hidden>審査対象の写真・商品はここでは変更できません。写真の差し替えは、差し戻し後の再投稿で受け付けます。</p>
       </div>
     </div>
     <div class="form-actions">
@@ -457,7 +475,7 @@
 </div>
 
 <script>
-const AUTH = 'Basic ' + btoa('admin:libase2024');
+// 同一オリジンの管理画面ログインを使用し、認証情報をJavaScriptへ埋め込みません。
 
 const RARITY_LABELS = {
   normal: '⬜ Normal',
@@ -492,7 +510,8 @@ function formatDate(str) {
 }
 
 function starsHtml(rating) {
-  return '★'.repeat(rating) + '☆'.repeat(5 - rating);
+  const safeRating = Math.max(0, Math.min(5, Math.trunc(Number(rating) || 0)));
+  return '★'.repeat(safeRating) + '☆'.repeat(5 - safeRating);
 }
 
 function clearReviewForm() {
@@ -751,8 +770,7 @@ async function addReview() {
   const res = await fetch('/admin/api/reviews', {
     method: 'POST',
     headers: {
-      'Content-Type': 'application/json',
-      'Authorization': AUTH
+      'Content-Type': 'application/json'
     },
     body: JSON.stringify(body)
   });
@@ -768,59 +786,16 @@ async function addReview() {
 }
 
 async function loadReviews() {
-  const res = await fetch('/admin/api/reviews');
-  const reviews = await res.json();
-  allReviewsData = reviews;
-  const tbody = document.getElementById('reviews-table');
-  if (reviews.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;color:#aaa;padding:24px;">レビューはまだありません</td></tr>';
-    return;
-  }
-  tbody.innerHTML = reviews.map(r => `
-    <tr>
-      <td style="white-space:nowrap;">${formatDate(r.created_at)}</td>
-      <td>
-        <div>${r.author_name || '-'}</div>
-        <div style="font-size:12px;color:#aaa;">${r.email || ''}</div>
-      </td>
-      <td style="font-size:13px;">
-        <div>${r.product_name || '-'}</div>
-        ${r.review_order_name
-          ? `<div style="font-size:11px;color:#999;margin-top:4px;">購入：${r.review_order_name}</div>`
-          : `<div style="font-size:11px;color:#bbb;margin-top:4px;">旧データ</div>`
-        }
-      </td>
-      <td><span class="stars">${starsHtml(r.rating)}</span></td>
-      <td>
-        ${r.title ? `<div style="font-weight:bold;font-size:13px;">${r.title}</div>` : ''}
-        <div class="review-body">${r.body || '-'}</div>
-        ${r.image_url ? `<a href="${r.image_url}" target="_blank" style="font-size:12px;color:#4a9eff;">画像あり</a>` : ''}
-      </td>
-      <td>
-        ${r.reply
-          ? `<div class="reply-text">✅ 返信済み</div>`
-          : `<span style="font-size:12px;color:#aaa;">未返信</span>`
-        }
-      </td>
-      <td>
-        <span class="badge-${r.status}">${r.status === 'published' ? '公開中' : '非公開'}</span>
-      </td>
-      <td style="display:flex;gap:6px;flex-wrap:wrap;">
-        <button class="btn btn-edit" onclick="openReviewEdit(${r.id})">編集</button>
-        <button class="btn btn-reply" onclick="openReply(${r.id}, '${(r.author_name||'').replace(/'/g,"\\'")}', ${r.rating}, '${(r.body||'').replace(/'/g,"\\'").replace(/\n/g,' ')}', '${(r.reply||'').replace(/'/g,"\\'")}')">返信</button>
-        ${r.status === 'published'
-          ? `<button class="btn btn-hide" onclick="toggleStatus(${r.id}, 'hidden')">非公開</button>`
-          : `<button class="btn btn-show" onclick="toggleStatus(${r.id}, 'published')">公開</button>`
-        }
-        <button class="btn btn-danger" onclick="deleteReview(${r.id})">削除</button>
-      </td>
-    </tr>
-  `).join('');
+  return window.LibasePhotoReviewAdmin.load();
+}
+
+function escapeAdminReview(value) {
+  return String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 }
 
 
 function openReviewEdit(id) {
-  const r = allReviewsData.find(x => x.id === id);
+  const r = allReviewsData.find(x => String(x.id) === String(id));
   if (!r) return alert('レビューが見つかりません');
   document.getElementById('edit-review-id').value = r.id;
   document.getElementById('edit-review-author').value = r.author_name || '';
@@ -832,6 +807,11 @@ function openReviewEdit(id) {
   document.getElementById('edit-review-title').value = r.title || '';
   document.getElementById('edit-review-body').value = r.body || '';
   document.getElementById('edit-review-image-url').value = r.image_url || '';
+  const hasPhotoModeration = ['pending', 'approved', 'rejected'].includes(r.photo_status);
+  for (const field of ['edit-review-image-url', 'edit-review-product-id', 'edit-review-product-name']) {
+    document.getElementById(field).disabled = hasPhotoModeration;
+  }
+  document.getElementById('edit-review-photo-note').hidden = !hasPhotoModeration;
   document.getElementById('review-edit-modal').classList.add('open');
 }
 
@@ -856,8 +836,7 @@ async function saveReviewEdit() {
   const res = await fetch('/admin/api/reviews/' + id + '/edit', {
     method: 'POST',
     headers: {
-      'Content-Type': 'application/json',
-      'Authorization': AUTH
+      'Content-Type': 'application/json'
     },
     body: JSON.stringify(body)
   });
@@ -874,25 +853,27 @@ async function saveReviewEdit() {
 
 async function deleteReview(id) {
   if (!confirm('このレビューを削除しますか？')) return;
-  const res = await fetch('/admin/api/reviews/' + id + '/delete', {
-    method: 'POST',
-    headers: { 'Authorization': AUTH }
-  });
-  const data = await res.json();
-
-  if (data.ok) {
-    loadReviews();
+  try {
+    const res = await fetch('/admin/api/reviews/' + id + '/delete', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}'
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) throw new Error(data.message || 'レビューの削除に失敗しました');
+    await loadReviews();
     alert('✅ レビューを削除しました');
-  } else {
-    alert('レビューの削除に失敗しました');
+  } catch (error) {
+    alert(error.message || 'レビューの削除に失敗しました');
   }
 }
 
 function openReply(id, authorName, rating, body, existingReply) {
   document.getElementById('reply-review-id').value = id;
   document.getElementById('reply-review-content').innerHTML = `
-    <div style="font-size:13px;color:#666;margin-bottom:4px;">${authorName} ・ <span class="stars">${starsHtml(rating)}</span></div>
-    <div style="font-size:14px;">${body}</div>
+    <div style="font-size:13px;color:#666;margin-bottom:4px;">${escapeAdminReview(authorName)} ・ <span class="stars">${starsHtml(rating)}</span></div>
+    <div style="font-size:14px;white-space:pre-wrap;">${escapeAdminReview(body)}</div>
   `;
   document.getElementById('reply-text').value = existingReply || '';
   document.getElementById('reply-modal').classList.add('open');
@@ -907,8 +888,7 @@ async function submitReply() {
   const res = await fetch('/admin/api/reviews/' + id + '/reply', {
     method: 'POST',
     headers: {
-      'Content-Type': 'application/json',
-      'Authorization': AUTH
+      'Content-Type': 'application/json'
     },
     body: JSON.stringify({ reply })
   });
@@ -928,8 +908,7 @@ async function toggleStatus(id, status) {
   const res = await fetch('/admin/api/reviews/' + id + '/status', {
     method: 'POST',
     headers: {
-      'Content-Type': 'application/json',
-      'Authorization': AUTH
+      'Content-Type': 'application/json'
     },
     body: JSON.stringify({ status })
   });
@@ -950,5 +929,29 @@ function closeModal(id) {
 
 loadRewards();
 </script>
+<dialog id="photo-reject-dialog" class="photo-review-dialog" aria-labelledby="photo-reject-heading">
+  <form id="photo-reject-form">
+    <h2 id="photo-reject-heading">写真を差し戻す</h2>
+    <p id="photo-reject-product" class="photo-review-dialog-product"></p>
+    <p class="photo-review-guide">今回はポイントを付与せず、確認箇所と写真の再投稿用リンクを購入者の登録メールアドレスへ送ります。</p>
+    <label for="photo-reject-preset">理由の入力例</label>
+    <select id="photo-reject-preset">
+      <option value="">選択してください（任意）</option>
+      <option value="ご購入いただいた対象商品が写真に写っていません。対象商品が分かる写真を再投稿してください。">対象商品が写っていない</option>
+      <option value="対象商品とは別の商品の写真が投稿されています。今回のレビュー対象商品が分かる写真を再投稿してください。">別の商品の写真</option>
+      <option value="写真が不鮮明で、対象商品を確認できません。明るい場所で商品全体が分かるように撮影し、再投稿してください。">写真が不鮮明</option>
+      <option value="商品を確認できる写真が必要です。ご購入いただいた商品の実物を撮影し、再投稿してください。">実物の商品を確認できない</option>
+    </select>
+    <label for="photo-reject-reason">確認箇所・再投稿のお願い <span aria-hidden="true">（必須）</span></label>
+    <textarea id="photo-reject-reason" name="reason" maxlength="1000" rows="6" required aria-describedby="photo-reject-reason-help"></textarea>
+    <p id="photo-reject-reason-help" class="photo-review-note">この内容を購入者へ送ります。修正してほしい箇所を1,000文字以内で具体的に記入してください。</p>
+    <p id="photo-reject-error" class="photo-review-message is-error" role="alert"></p>
+    <div class="photo-review-dialog-actions">
+      <button type="button" class="btn btn-edit" id="photo-reject-cancel">キャンセル</button>
+      <button type="submit" class="btn btn-primary" id="photo-reject-submit">差し戻してメール通知</button>
+    </div>
+  </form>
+</dialog>
+<script src="/admin-review-photos.js" defer></script>
 </body>
 </html>
