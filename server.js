@@ -8,6 +8,9 @@ import crypto from 'crypto';
 import multer from 'multer';
 import fs from 'fs';
 import { createLpRouter } from './lp/router.mjs';
+import { createPhotoModeration } from './review-photos/moderation.mjs';
+import { createPhotoAdminOriginGuard, registerReviewPhotoRoutes } from './review-photos/routes.mjs';
+import { normalizeReviewPhotoImageUrl } from './review-photos/images.mjs';
 
 const { Pool } = pkg;
 const __filename = fileURLToPath(import.meta.url);
@@ -15,7 +18,25 @@ const __dirname = dirname(__filename);
 
 const app = express();
 const PORT = process.env.PORT || 3000;
-const upload = multer({ dest: 'uploads/' });
+const upload = multer({
+  dest: 'uploads/',
+  limits: { fileSize: 10 * 1024 * 1024, files: 1 },
+  fileFilter: (_req, file, done) => {
+    if (!['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(file.mimetype)) {
+      const error = new Error('JPEG・PNG・WebP・GIF形式の画像を選択してください');
+      error.status = 400;
+      return done(error);
+    }
+    done(null, true);
+  }
+});
+const imageUpload = (req, res, next) => upload.single('file')(req, res, error => {
+  if (!error) return next();
+  res.status(error.code === 'LIMIT_FILE_SIZE' ? 413 : 400).json({
+    ok: false,
+    message: error.code === 'LIMIT_FILE_SIZE' ? '画像は10MB以下にしてください' : (error.status ? error.message : '画像を1枚選択してアップロードしてください')
+  });
+});
 
 const legacyCors = cors();
 app.use((req, res, next) => req.path === '/lp' || req.path.startsWith('/lp/') ? next() : legacyCors(req, res, next));
@@ -198,6 +219,32 @@ const adminAuth = basicAuth({
   users: { 'admin': process.env.ADMIN_PASSWORD || 'libase2024' },
   challenge: true
 });
+
+const reviewPhotos = createPhotoModeration({
+  pool, shop: SHOPIFY_SHOP, normalizePermanentImageUrl,
+  getCustomerEmail: async customerId => {
+    if (!/^\d+$/.test(String(customerId))) return null;
+    await accessTokenReady;
+    if (!ACCESS_TOKEN) return null;
+    const response = await fetch(SHOPIFY_FILES_GRAPHQL_URL, {
+      method: 'POST',
+      headers: { 'X-Shopify-Access-Token': ACCESS_TOKEN, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        query: 'query GetReviewCustomerEmail($id: ID!) { customer(id: $id) { defaultEmailAddress { emailAddress } } }',
+        variables: { id: `gid://shopify/Customer/${customerId}` }
+      }),
+      signal: AbortSignal.timeout(10000)
+    });
+    if (!response.ok) throw new Error('Verified customer email lookup failed.');
+    const payload = await response.json();
+    if (payload.errors?.length) throw new Error('Verified customer email lookup was rejected.');
+    return payload.data?.customer?.defaultEmailAddress?.emailAddress || null;
+  }
+});
+const reviewPhotoAdminOrigin = createPhotoAdminOriginGuard({
+  allowedOrigin: reviewPhotos.publicOrigin
+});
+registerReviewPhotoRoutes(app, { service: reviewPhotos, adminAuth, originGuard: reviewPhotoAdminOrigin });
 
 async function draw() {
   const result = await pool.query('SELECT * FROM rewards WHERE stock > 0');
@@ -550,7 +597,7 @@ app.delete('/admin/api/external-codes/:id', adminAuth, async (req, res) => {
   res.json({ ok: true });
 });
 
-app.post('/upload', upload.single('file'), async (req, res) => {
+app.post('/upload', imageUpload, async (req, res) => {
   console.log('📷 /upload called');
 
   if (!req.file) {
@@ -714,7 +761,6 @@ app.post('/upload', upload.single('file'), async (req, res) => {
 
 // レビューAPI
 const REVIEW_POINTS = 500;
-const REVIEW_IMAGE_POINTS = 1000;
 
 app.post('/reviews', async (req, res) => {
   const {
@@ -743,22 +789,25 @@ app.post('/reviews', async (req, res) => {
 
   let permanentImageUrl;
   try {
-    permanentImageUrl = normalizePermanentImageUrl(imageUrl);
+    permanentImageUrl = normalizeReviewPhotoImageUrl(imageUrl);
   } catch (e) {
     return res.status(400).json({ ok: false, message: e.message });
   }
 
-  const reviewPoints = permanentImageUrl ? REVIEW_IMAGE_POINTS : REVIEW_POINTS;
+  // Photos never earn points at submission, including requests from older themes.
+  // The full 1,000pt award is made only by the locked approval transaction.
+  const reviewPoints = permanentImageUrl ? 0 : REVIEW_POINTS;
   const shopDomain = SHOPIFY_SHOP;
   let client;
   try {
+    if (permanentImageUrl) await reviewPhotos.ensureReady();
     client = await pool.connect();
     await client.query('BEGIN');
 
     // 同一顧客・同一商品への同時投稿を直列化し、ポイントの二重付与を防ぐ。
     await client.query(
       'SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))',
-      [`${shopDomain}:${customerId}`, purchaseId ? `purchase:${purchaseId}` : `product:${productId}`]
+      [`${shopDomain}:${customerId}`, `product:${productId}`]
     );
 
     let purchase = null;
@@ -779,6 +828,10 @@ app.post('/reviews', async (req, res) => {
       if (!purchase) {
         await client.query('ROLLBACK');
         return res.status(409).json({ ok: false, message: 'この購入分はすでにレビュー済み、またはレビュー対象外です' });
+      }
+      if (String(purchase.product_id) !== String(productId)) {
+        await client.query('ROLLBACK');
+        return res.status(400).json({ ok: false, message: '選択された商品と購入情報が一致しません。ページを再読み込みしてください' });
       }
     } else {
       // 旧画面との互換用。候補が1件だけなら購入IDなしでも安全に処理できる。
@@ -806,8 +859,32 @@ app.post('/reviews', async (req, res) => {
       purchase = purchaseResult.rows[0] || null;
     }
 
-    const savedProductId = purchase?.product_id || productId;
-    const savedProductName = purchase?.product_name || productName;
+    let legacyPurchase = null;
+    if (permanentImageUrl && !purchase) {
+      // Historical purchases are allowed only when a real, trusted purchase
+      // record exists, and cannot override an already-reviewed/cancelled newer
+      // purchase. Form-supplied customerId/productName/email are not proof.
+      const legacyResult = await client.query(
+        `SELECT cp.product_id, cp.product_name
+         FROM customer_products cp
+         JOIN customer_points cpt ON cpt.customer_id = cp.customer_id AND cpt.shop_domain = cp.shop_domain
+         WHERE cp.customer_id = $1 AND cp.shop_domain = $2 AND cp.product_id = $3
+           AND NOT EXISTS (
+             SELECT 1 FROM review_purchases rp
+             WHERE rp.customer_id = cp.customer_id AND rp.shop_domain = cp.shop_domain AND rp.product_id = cp.product_id
+           )
+         LIMIT 1`, [customerId, shopDomain, productId]
+      );
+      legacyPurchase = legacyResult.rows[0] || null;
+      if (!legacyPurchase) {
+        await client.query('ROLLBACK');
+        return res.status(403).json({ ok: false, message: 'この商品のレビュー対象となる購入履歴を確認できませんでした' });
+      }
+    }
+
+    const savedProductId = purchase?.product_id || legacyPurchase?.product_id || productId;
+    const savedProductName = purchase?.product_name || legacyPurchase?.product_name || productName;
+    const savedEmail = permanentImageUrl ? await reviewPhotos.trustedEmail(client, customerId) : (email || null);
 
     if (!purchase) {
       // マイグレーション前の購入履歴は購入IDを持たないため、従来どおり商品単位で1回だけ許可する。
@@ -832,7 +909,7 @@ app.post('/reviews', async (req, res) => {
         savedProductId,
         savedProductName,
         authorName || '匿名',
-        email || null,
+        savedEmail,
         normalizedRating,
         title || null,
         body,
@@ -842,6 +919,7 @@ app.post('/reviews', async (req, res) => {
       ]
     );
     const reviewId = reviewResult.rows[0].id;
+    const photoResult = permanentImageUrl ? await reviewPhotos.registerPending(client, reviewId) : {};
 
     if (purchase) {
       await client.query(
@@ -852,13 +930,14 @@ app.post('/reviews', async (req, res) => {
       );
     }
 
-    await client.query(
+    if (reviewPoints > 0) {
+      await client.query(
       `INSERT INTO customer_points (customer_id, shop_domain, points, total_earned) VALUES ($1, $2, $3, $3)
        ON CONFLICT (customer_id, shop_domain) DO UPDATE SET points = customer_points.points + $3, total_earned = customer_points.total_earned + $3, updated_at = NOW()`,
       [customerId, shopDomain, reviewPoints]
     );
 
-    await client.query(
+      await client.query(
       "INSERT INTO point_logs (customer_id, shop_domain, points_change, type, reason) VALUES ($1, $2, $3, 'review', $4)",
       [
         customerId,
@@ -868,11 +947,12 @@ app.post('/reviews', async (req, res) => {
           ? `レビュー投稿ポイント（${purchase.order_name}）`
           : 'レビュー投稿ポイント'
       ]
-    );
+      );
+    }
 
     await client.query('COMMIT');
-    console.log(`✅ レビューポイント付与: customer=${customerId} purchase=${purchase?.id || 'legacy'} +${reviewPoints}pt`);
-    return res.json({ ok: true, points: reviewPoints, reviewId });
+    console.log(`✅ レビュー受付: photo=${Boolean(permanentImageUrl)} points=${reviewPoints}`);
+    return res.json({ ok: true, points: reviewPoints, reviewId, ...photoResult });
   } catch (e) {
     if (client) {
       try {
@@ -885,7 +965,7 @@ app.post('/reviews', async (req, res) => {
     if (e.code === '23505') {
       return res.status(409).json({ ok: false, message: 'この購入分はすでにレビュー済みです' });
     }
-    return res.status(500).json({ ok: false, message: 'レビューの投稿に失敗しました' });
+    return res.status(e.status || 500).json({ ok: false, message: e.status ? e.message : 'レビューの投稿に失敗しました' });
   } finally {
     client?.release();
   }
@@ -895,8 +975,13 @@ app.get('/reviews', async (req, res) => {
   const { productId } = req.query;
   if (!productId) return res.json({ ok: false, reviews: [] });
   try {
+    await reviewPhotos.ensureReady();
     const result = await pool.query(
-      "SELECT author_name, rating, title, body, image_url, reply, replied_at, created_at FROM reviews WHERE product_id = $1 AND status = 'published' ORDER BY created_at DESC",
+      `SELECT r.author_name, r.rating, r.title, r.body,
+              CASE WHEN m.review_id IS NULL OR m.photo_status = 'approved' THEN r.image_url ELSE NULL END AS image_url,
+              r.reply, r.replied_at, r.created_at
+       FROM reviews r LEFT JOIN review_photo_moderation m ON m.review_id = r.id
+       WHERE r.product_id = $1 AND r.status = 'published' ORDER BY r.created_at DESC`,
       [productId]
     );
     res.json({ ok: true, reviews: result.rows });
@@ -937,16 +1022,21 @@ app.get('/review-summary', async (req, res) => {
 
 app.get('/admin/api/reviews', adminAuth, async (_req, res) => {
   try {
+    await reviewPhotos.ensureReady();
     const result = await pool.query(
       `SELECT r.*,
               rp.order_id AS review_order_id,
               rp.order_name AS review_order_name,
-              rp.purchased_at AS review_purchased_at
+              rp.purchased_at AS review_purchased_at,
+              m.photo_status, m.photo_revision, m.photo_rejection_reason,
+              m.photo_submitted_at, m.photo_reviewed_at, m.photo_awarded_points,
+              m.photo_email_status, m.photo_email_error
        FROM reviews r
        LEFT JOIN review_purchases rp ON rp.id = r.purchase_id
+       LEFT JOIN review_photo_moderation m ON m.review_id = r.id
        ORDER BY r.created_at DESC`
     );
-    res.json(result.rows);
+    res.set('Cache-Control', 'no-store').json(result.rows);
   } catch (e) {
     console.error('Admin reviews load error:', e);
     res.json([]);
@@ -1001,7 +1091,7 @@ app.post('/admin/api/reviews', adminAuth, async (req, res) => {
 });
 
 
-app.put('/admin/api/reviews/:id', adminAuth, async (req, res) => {
+async function saveAdminReview(req, res) {
   const { productId, productName, authorName, email, rating, title, body, imageUrl, status } = req.body;
   const normalizedRating = parseInt(rating, 10);
   const normalizedStatus = status === 'hidden' ? 'hidden' : 'published';
@@ -1020,8 +1110,23 @@ app.put('/admin/api/reviews/:id', adminAuth, async (req, res) => {
     return res.json({ ok: false, message: '評価は1〜5で入力してください' });
   }
 
+  let client;
   try {
-    const result = await pool.query(
+    await reviewPhotos.ensureReady();
+    client = await pool.connect();
+    await client.query('BEGIN');
+    const current = await client.query('SELECT product_id, product_name, image_url FROM reviews WHERE id = $1 FOR UPDATE', [req.params.id]);
+    if (!current.rows[0]) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ ok: false, message: 'レビューが見つかりません' });
+    }
+    const moderated = await client.query('SELECT review_id FROM review_photo_moderation WHERE review_id = $1', [req.params.id]);
+    const previous = current.rows[0];
+    if (moderated.rows[0] && (String(previous.product_id) !== String(productId) || previous.product_name !== productName || (previous.image_url || null) !== permanentImageUrl)) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ ok: false, message: '写真審査の対象レビューは商品・写真を直接変更できません。差し戻しと再投稿から変更してください。' });
+    }
+    const result = await client.query(
       `UPDATE reviews
        SET product_id = $1,
            product_name = $2,
@@ -1049,91 +1154,63 @@ app.put('/admin/api/reviews/:id', adminAuth, async (req, res) => {
       ]
     );
 
-    if (result.rows.length === 0) return res.json({ ok: false, message: 'レビューが見つかりません' });
+    await client.query('COMMIT');
     res.json({ ok: true });
   } catch (e) {
-    console.error('Admin review update error:', e);
-    res.json({ ok: false, message: 'レビューの保存に失敗しました' });
-  }
-});
+    if (client) { try { await client.query('ROLLBACK'); } catch (_) { /* preserve original error */ } }
+    console.error('Admin review update failed.');
+    res.status(e.status || 500).json({ ok: false, message: e.status ? e.message : 'レビューの保存に失敗しました' });
+  } finally { client?.release(); }
+}
 
-app.delete('/admin/api/reviews/:id', adminAuth, async (req, res) => {
+app.put('/admin/api/reviews/:id', adminAuth, reviewPhotoAdminOrigin, saveAdminReview);
+
+
+async function deleteAdminReview(req, res) {
+  let client;
   try {
-    const result = await pool.query('DELETE FROM reviews WHERE id = $1 RETURNING id', [req.params.id]);
-    if (result.rows.length === 0) return res.json({ ok: false, message: 'レビューが見つかりません' });
+    await reviewPhotos.ensureReady();
+    client = await pool.connect();
+    await client.query('BEGIN');
+    const current = await client.query('SELECT id, customer_id, shop_domain, product_id, purchase_id FROM reviews WHERE id = $1 FOR UPDATE', [req.params.id]);
+    if (!current.rows[0]) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ ok: false, message: 'レビューが見つかりません' });
+    }
+    const moderated = await client.query('SELECT review_id FROM review_photo_moderation WHERE review_id = $1', [req.params.id]);
+    if (moderated.rows[0]) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ ok: false, message: '写真審査・ポイント付与の記録を保持するため、このレビューは削除できません。表示を止める場合は非公開にしてください。' });
+    }
+    if (!current.rows[0].purchase_id) {
+      const previous = current.rows[0];
+      const legacyPurchase = await client.query(
+        `SELECT 1 FROM customer_products cp
+         WHERE cp.customer_id = $1 AND cp.shop_domain = $2 AND cp.product_id = $3
+           AND NOT EXISTS (
+             SELECT 1 FROM review_purchases rp
+             WHERE rp.customer_id = cp.customer_id AND rp.shop_domain = cp.shop_domain AND rp.product_id = cp.product_id
+           ) LIMIT 1`, [previous.customer_id, previous.shop_domain, previous.product_id]
+      );
+      if (legacyPurchase.rows[0]) {
+        await client.query('ROLLBACK');
+        return res.status(409).json({ ok: false, message: 'この購入分のポイント付与記録を保持するため、レビューは削除できません。表示を止める場合は非公開にしてください。' });
+      }
+    }
+    await client.query('DELETE FROM reviews WHERE id = $1', [req.params.id]);
+    await client.query('COMMIT');
     res.json({ ok: true });
-  } catch (e) {
-    console.error('Admin review delete error:', e);
-    res.json({ ok: false });
-  }
-});
+  } catch (error) {
+    if (client) { try { await client.query('ROLLBACK'); } catch (_) { /* preserve original error */ } }
+    res.status(error.status || 500).json({ ok: false, message: 'レビューを削除できませんでした' });
+  } finally { client?.release(); }
+}
 
-app.post('/admin/api/reviews/:id/edit', adminAuth, async (req, res) => {
-  const { productId, productName, authorName, email, rating, title, body, imageUrl, status } = req.body;
-  const normalizedRating = parseInt(rating, 10);
-  const normalizedStatus = status === 'hidden' ? 'hidden' : 'published';
+app.delete('/admin/api/reviews/:id', adminAuth, reviewPhotoAdminOrigin, deleteAdminReview);
 
-  let permanentImageUrl;
-  try {
-    permanentImageUrl = normalizePermanentImageUrl(imageUrl);
-  } catch (e) {
-    return res.status(400).json({ ok: false, message: e.message });
-  }
+app.post('/admin/api/reviews/:id/edit', adminAuth, reviewPhotoAdminOrigin, saveAdminReview);
 
-  if (!productId || !productName || !body) {
-    return res.json({ ok: false, message: '必須項目が不足しています' });
-  }
-  if (!Number.isInteger(normalizedRating) || normalizedRating < 1 || normalizedRating > 5) {
-    return res.json({ ok: false, message: '評価は1〜5で入力してください' });
-  }
-
-  try {
-    const result = await pool.query(
-      `UPDATE reviews
-       SET product_id = $1,
-           product_name = $2,
-           author_name = $3,
-           email = $4,
-           rating = $5,
-           title = $6,
-           body = $7,
-           image_url = $8,
-           status = $9,
-           updated_at = NOW()
-       WHERE id = $10
-       RETURNING id`,
-      [
-        productId,
-        productName,
-        authorName || '匿名',
-        email || null,
-        normalizedRating,
-        title || null,
-        body,
-        permanentImageUrl,
-        normalizedStatus,
-        req.params.id
-      ]
-    );
-
-    if (result.rows.length === 0) return res.json({ ok: false, message: 'レビューが見つかりません' });
-    res.json({ ok: true });
-  } catch (e) {
-    console.error('Admin review update error:', e);
-    res.json({ ok: false, message: 'レビューの保存に失敗しました' });
-  }
-});
-
-app.post('/admin/api/reviews/:id/delete', adminAuth, async (req, res) => {
-  try {
-    const result = await pool.query('DELETE FROM reviews WHERE id = $1 RETURNING id', [req.params.id]);
-    if (result.rows.length === 0) return res.json({ ok: false, message: 'レビューが見つかりません' });
-    res.json({ ok: true });
-  } catch (e) {
-    console.error('Admin review delete error:', e);
-    res.json({ ok: false });
-  }
-});
+app.post('/admin/api/reviews/:id/delete', adminAuth, reviewPhotoAdminOrigin, deleteAdminReview);
 
 app.post('/admin/api/reviews/:id/reply', adminAuth, async (req, res) => {
   const { reply } = req.body;
@@ -1162,21 +1239,23 @@ app.get('/latest-reviews', async (req, res) => {
   const limit = Math.min(parseInt(req.query.limit || '20', 10), 50);
 
   try {
+    await reviewPhotos.ensureReady();
     const latestResult = await pool.query(
       `SELECT 
-         product_id,
-         product_name,
-         author_name,
-         rating,
-         title,
-         body,
-         image_url,
-         reply,
-         replied_at,
-         created_at
-       FROM reviews
-       WHERE status = 'published'
-       ORDER BY created_at DESC
+         r.product_id,
+         r.product_name,
+         r.author_name,
+         r.rating,
+         r.title,
+         r.body,
+         CASE WHEN m.review_id IS NULL OR m.photo_status = 'approved' THEN r.image_url ELSE NULL END AS image_url,
+         r.reply,
+         r.replied_at,
+         r.created_at
+       FROM reviews r
+       LEFT JOIN review_photo_moderation m ON m.review_id = r.id
+       WHERE r.status = 'published'
+       ORDER BY r.created_at DESC
        LIMIT $1`,
       [limit]
     );
