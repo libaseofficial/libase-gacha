@@ -1,0 +1,381 @@
+{% unless customer %}
+  <div style="max-width:400px;margin:80px auto;text-align:center;font-family:'Noto Sans JP',sans-serif;padding:20px;">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+    <div style="font-size:48px;margin-bottom:16px;color:#111;"><i class="fa-solid fa-lock"></i></div>
+    <h2 style="font-size:20px;font-weight:500;color:#111;margin-bottom:8px;">ログインが必要です</h2>
+    <p style="font-size:13px;color:#999;margin-bottom:24px;">ポイントを確認するにはログインしてください</p>
+    <a href="/account/login?return_url=/pages/point" style="display:inline-block;padding:12px 32px;background:#111;color:#fff;border-radius:8px;text-decoration:none;font-size:14px;">ログイン</a>
+    <div style="margin-top:12px;">
+      <a href="/account/register" style="font-size:13px;color:#888;text-decoration:none;">アカウントをお持ちでない方はこちら →</a>
+    </div>
+  </div>
+{% else %}
+
+<script>
+window.shopifyCustomerId = {{ customer.id | json }};
+window.shopifyCustomerEmail = {{ customer.email | json }};
+</script>
+
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@300;400;500&display=swap" rel="stylesheet">
+
+<style>
+  .pm-wrapper {
+    width: 100%;
+    max-width: 440px;
+    margin: 0 auto;
+    padding: 32px 20px 60px;
+    font-family: 'Noto Sans JP', sans-serif;
+  }
+
+  .pm-header { text-align: center; margin-bottom: 28px; }
+  .pm-header-label { font-size: 10px; letter-spacing: 0.2em; color: #aaa; text-transform: uppercase; margin-bottom: 4px; }
+  .pm-header-title { font-size: 20px; font-weight: 300; color: #111; letter-spacing: 0.15em; text-transform: uppercase; }
+
+  .pm-point-card {
+    background: #111;
+    border-radius: 16px;
+    padding: 28px 24px;
+    margin-bottom: 16px;
+    color: #fff;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .pm-point-card::before {
+    content: '';
+    position: absolute;
+    top: -40px; right: -40px;
+    width: 160px; height: 160px;
+    border-radius: 50%;
+    background: rgba(255,255,255,0.04);
+  }
+
+  .pm-point-card::after {
+    content: '';
+    position: absolute;
+    bottom: -60px; left: -20px;
+    width: 200px; height: 200px;
+    border-radius: 50%;
+    background: rgba(255,255,255,0.03);
+  }
+
+  .pm-point-label { font-size: 11px; color: rgba(255,255,255,0.5); letter-spacing: 0.08em; margin-bottom: 8px; }
+  .pm-point-value { font-size: 52px; font-weight: 500; line-height: 1; margin-bottom: 4px; }
+  .pm-point-unit { font-size: 14px; color: rgba(255,255,255,0.5); }
+  .pm-point-note { font-size: 11px; color: rgba(255,255,255,0.3); margin-top: 16px; }
+
+  .pm-gacha-btn {
+    width: 100%;
+    padding: 16px;
+    background: #fff;
+    color: #111;
+    border: 1px solid #e8e8e4;
+    border-radius: 12px;
+    font-family: 'Noto Sans JP', sans-serif;
+    font-size: 15px;
+    font-weight: 500;
+    letter-spacing: 0.08em;
+    cursor: pointer;
+    transition: all 0.2s;
+    margin-bottom: 28px;
+    box-shadow: 0 2px 12px rgba(0,0,0,0.06);
+  }
+
+  .pm-gacha-btn:hover { background: #f8f8f6; box-shadow: 0 4px 16px rgba(0,0,0,0.1); transform: translateY(-1px); }
+
+  .pm-section-title { font-size: 12px; font-weight: 500; color: #aaa; letter-spacing: 0.1em; text-transform: uppercase; margin-bottom: 12px; }
+
+  .pm-info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 28px; }
+
+  .pm-info-card { background: #fff; border: 1px solid #e8e8e4; border-radius: 12px; padding: 16px; box-shadow: 0 1px 8px rgba(0,0,0,0.04); }
+  .pm-info-card-label { font-size: 10px; color: #aaa; letter-spacing: 0.05em; margin-bottom: 6px; }
+  .pm-info-card-value { font-size: 20px; font-weight: 500; color: #111; }
+  .pm-info-card-unit { font-size: 11px; color: #aaa; }
+
+  .pm-history-list { background: #fff; border: 1px solid #e8e8e4; border-radius: 12px; overflow: hidden; box-shadow: 0 1px 8px rgba(0,0,0,0.04); }
+
+  .pm-history-item { padding: 14px 16px; border-bottom: 1px solid #f0f0f0; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .pm-history-item:last-child { border-bottom: none; }
+  .pm-history-left { flex: 1; min-width: 0; }
+  .pm-history-date { font-size: 11px; color: #bbb; margin-bottom: 2px; }
+  .pm-history-name { font-size: 14px; font-weight: 500; color: #111; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pm-history-right { text-align: right; flex-shrink: 0; }
+  .pm-history-code { font-size: 12px; color: #666; letter-spacing: 0.05em; margin-bottom: 4px; }
+
+  .pm-copy-btn { padding: 4px 10px; background: #111; color: #fff; border: none; border-radius: 4px; font-size: 10px; cursor: pointer; font-family: 'Noto Sans JP', sans-serif; transition: background 0.2s; }
+  .pm-copy-btn:hover { background: #333; }
+
+  .pm-empty { padding: 32px; text-align: center; font-size: 13px; color: #bbb; }
+
+  .pm-login-msg { text-align: center; padding: 40px 20px; background: #fff; border: 1px solid #e8e8e4; border-radius: 12px; font-size: 14px; color: #888; }
+
+  .pm-guide { background: #f8f8f6; border-radius: 12px; padding: 16px; margin-top: 20px; }
+  .pm-guide-title { font-size: 12px; font-weight: 500; color: #888; letter-spacing: 0.05em; margin-bottom: 10px; }
+  .pm-guide-item { display: flex; align-items: center; gap: 10px; font-size: 12px; color: #666; margin-bottom: 6px; line-height: 1.5; }
+  .pm-guide-item:last-child { margin-bottom: 0; }
+  .pm-guide-dot { width: 6px; height: 6px; border-radius: 50%; background: #ccc; flex-shrink: 0; }
+
+  .pm-review-section { margin-top: 28px; }
+  .pm-review-point-badge { display: inline-block; background: #111; color: #fff; font-size: 10px; padding: 3px 10px; border-radius: 20px; margin-left: 8px; letter-spacing: 0.05em; vertical-align: middle; }
+  .pm-review-point-note { font-size: 12px; line-height: 1.7; color: #666; margin: 8px 0 14px; }
+
+  .pm-product-list { display: flex; flex-direction: column; gap: 10px; }
+
+  .pm-product-item {
+    background: #fff;
+    border: 1px solid #e8e8e4;
+    border-radius: 12px;
+    padding: 14px 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    box-shadow: 0 1px 8px rgba(0,0,0,0.04);
+  }
+
+  .pm-product-name {
+    font-size: 14px;
+    font-weight: 500;
+    color: #111;
+    flex: 1;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .pm-review-btn {
+    padding: 8px 14px;
+    background: #111;
+    color: #fff;
+    border: none;
+    border-radius: 8px;
+    font-family: 'Noto Sans JP', sans-serif;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 0.2s;
+    flex-shrink: 0;
+  }
+  .pm-review-btn:hover { background: #333; }
+
+  .pm-modal-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.5);
+    z-index: 9999;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+  }
+
+  .pm-modal {
+    background: #fff;
+    border-radius: 20px 20px 0 0;
+    padding: 24px 20px 40px;
+    width: 100%;
+    max-width: 440px;
+    max-height: 90vh;
+    overflow-y: auto;
+    animation: modal-up 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+    position: relative;
+  }
+
+  @keyframes modal-up {
+    from { transform: translateY(100%); }
+    to { transform: translateY(0); }
+  }
+
+  .pm-modal-close {
+    position: absolute;
+    top: 16px;
+    right: 16px;
+    background: none;
+    border: none;
+    font-size: 20px;
+    cursor: pointer;
+    color: #aaa;
+    padding: 4px 8px;
+  }
+
+  .pm-modal-title { font-size: 16px; font-weight: 500; color: #111; margin-bottom: 4px; }
+  .pm-modal-product { font-size: 12px; color: #aaa; margin-bottom: 20px; }
+
+  .pm-form-label {
+    font-size: 11px;
+    color: #888;
+    letter-spacing: 0.05em;
+    margin-bottom: 6px;
+    display: block;
+  }
+
+  .pm-stars { display: flex; gap: 8px; margin-bottom: 16px; }
+  .pm-star { font-size: 28px; cursor: pointer; color: #ddd; transition: color 0.15s; line-height: 1; }
+  .pm-star.active { color: #f1c40f; }
+
+  .pm-form-input, .pm-form-textarea {
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid #e8e8e4;
+    border-radius: 8px;
+    font-family: 'Noto Sans JP', sans-serif;
+    font-size: 14px;
+    color: #111;
+    margin-bottom: 12px;
+    outline: none;
+    transition: border-color 0.2s;
+    box-sizing: border-box;
+  }
+
+  .pm-form-input:focus, .pm-form-textarea:focus { border-color: #999; }
+  .pm-form-textarea { height: 100px; resize: none; line-height: 1.6; }
+
+  .pm-submit-btn {
+    width: 100%;
+    padding: 14px;
+    background: #111;
+    color: #fff;
+    border: none;
+    border-radius: 10px;
+    font-family: 'Noto Sans JP', sans-serif;
+    font-size: 14px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background 0.2s;
+    margin-top: 4px;
+  }
+
+  .pm-submit-btn:hover { background: #333; }
+  .pm-submit-btn:disabled { background: #ccc; cursor: not-allowed; }
+
+  .pm-review-success { text-align: center; padding: 24px; }
+  .pm-review-success-icon { font-size: 40px; margin-bottom: 12px; }
+  .pm-review-success-title { font-size: 16px; font-weight: 500; color: #111; margin-bottom: 6px; }
+  .pm-review-success-text { font-size: 13px; color: #888; line-height: 1.7; }
+
+  .pm-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .pm-rating-group { border: 0; padding: 0; margin: 0; }
+  button.pm-star { border: 0; padding: 4px; background: transparent; }
+  .pm-star:focus-visible, .pm-review-btn:focus-visible, .pm-photo-refresh:focus-visible, .pm-submit-btn:focus-visible, .pm-modal-close:focus-visible { outline: 2px solid #444; outline-offset: 3px; }
+  .pm-review-point-note p { margin: 0 0 8px; }
+  .pm-review-point-note p:last-child { margin-bottom: 0; }
+  .pm-form-error, .pm-photo-alert { color: #8f2525; background: #fff3f1; border: 1px solid #edc8c3; border-radius: 8px; padding: 12px; font-size: 12px; line-height: 1.7; }
+  .pm-form-error[hidden] { display: none; }
+  .pm-preserve-lines { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .pm-photo-list { display: flex; flex-direction: column; gap: 12px; }
+  .pm-photo-card { padding: 16px; border: 1px solid #e8e8e4; border-radius: 12px; background: #fff; }
+  .pm-photo-card-top { display: flex; align-items: flex-start; gap: 12px; }
+  .pm-photo-card-top img { flex: 0 0 72px; width: 72px; height: 72px; object-fit: cover; border-radius: 8px; }
+  .pm-photo-card h3 { margin: 0 0 8px; font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
+  .pm-photo-status { display: inline-block; padding: 3px 8px; border-radius: 4px; font-size: 11px; background: #f1f1ee; color: #444; }
+  .pm-photo-status-rejected { background: #fff1e5; color: #80430b; }
+  .pm-photo-status-approved { background: #edf5ef; color: #245c36; }
+  .pm-photo-points, .pm-photo-empty { font-size: 12px; line-height: 1.7; color: #666; }
+  .pm-photo-reason-title { font-size: 12px; color: #555; margin: 16px 0 6px; font-weight: 500; }
+  .pm-photo-reason { margin: 0 0 14px; padding: 12px; border-radius: 8px; background: #f8f8f6; font-size: 13px; line-height: 1.7; color: #444; }
+  .pm-photo-refresh { border: 1px solid #d7d7d2; background: #fff; border-radius: 8px; padding: 9px 14px; margin-top: 12px; font-family: inherit; font-size: 12px; cursor: pointer; }
+  .pm-modal[aria-busy="true"] { cursor: progress; }
+  @media (prefers-reduced-motion: reduce) { .pm-modal { animation: none; } }
+</style>
+
+<div class="pm-wrapper" style="padding-top:0;">
+  <div style="background:#111;padding:32px 24px 28px;margin:-0px -20px 28px;text-align:center;">
+    <p style="font-size:10px;letter-spacing:0.3em;color:rgba(255,255,255,0.4);text-transform:uppercase;margin-bottom:6px;">LIBASE</p>
+    <h1 style="font-size:28px;font-weight:300;color:#fff;letter-spacing:0.2em;text-transform:uppercase;margin:0;">ポイント管理</h1>
+    <p style="font-size:11px;color:rgba(255,255,255,0.3);margin-top:8px;letter-spacing:0.05em;">ポイントを貯めてガチャを回そう</p>
+  </div>
+  <div id="pm-main" tabindex="-1"></div>
+  <div id="pm-announcer" class="pm-sr-only" aria-live="polite" aria-atomic="true"></div>
+</div>
+<div id="pm-modal-overlay" class="pm-modal-overlay" style="display:none;" aria-hidden="true">
+  <div class="pm-modal" role="dialog" aria-modal="true" aria-labelledby="pm-modal-title">
+    <button class="pm-modal-close" type="button" data-pm-close aria-label="{{ 'libase.review_points.close' | t | escape }}">✕</button>
+    <div id="pm-modal-content"></div>
+    <p class="pm-form-error" id="pm-form-error" role="alert" hidden></p>
+  </div>
+</div>
+
+{% assign pm_photo_note = 'libase.review_points.photo_note' | t %}
+{% assign pm_criteria_note = 'libase.review_points.criteria_note' | t %}
+{% assign pm_email_note = 'libase.review_points.email_note' | t %}
+<script>
+window.LibasePointManagementConfig = {
+  customerId: {{ customer.id | json }},
+  customerEmail: {{ customer.email | json }},
+  messages: {
+    submit: {{ 'libase.review_points.submit' | t: points: '__POINTS__' | json }},
+    summary: {{ 'libase.review_points.summary' | t | json }},
+    badge: {{ 'libase.review_points.badge' | t | json }},
+    textReward: {{ 'libase.review_points.text_reward' | t | json }},
+    imageReward: {{ 'libase.review_points.image_reward' | t | json }},
+    submitted: {{ 'libase.review_points.submitted' | t | json }},
+    awarded: {{ 'libase.review_points.awarded' | t: points: '__POINTS__' | json }},
+    submitPhoto: {{ 'libase.review_points.submit_photo' | t | json }},
+    photoNote: {{ section.settings.photo_review_note | default: pm_photo_note | json }},
+    criteriaNote: {{ section.settings.photo_criteria_note | default: pm_criteria_note | json }},
+    emailNote: {{ section.settings.photo_email_note | default: pm_email_note | json }},
+    fileHint: {{ 'libase.review_points.file_hint' | t | json }},
+    photoRequired: {{ 'libase.review_points.photo_required' | t | json }},
+    photoType: {{ 'libase.review_points.photo_type' | t | json }},
+    photoSize: {{ 'libase.review_points.photo_size' | t | json }},
+    uploadFailed: {{ 'libase.review_points.upload_failed' | t | json }},
+    requestFailed: {{ 'libase.review_points.request_failed' | t | json }},
+    networkError: {{ 'libase.review_points.network_error' | t | json }},
+    writeReview: {{ 'libase.review_points.write_review' | t | json }},
+    rating: {{ 'libase.review_points.rating' | t | json }},
+    ratingLabel: {{ 'libase.review_points.rating_label' | t: rating: '__RATING__' | json }},
+    nickname: {{ 'libase.review_points.nickname' | t | json }},
+    titleOptional: {{ 'libase.review_points.title_optional' | t | json }},
+    bodyLabel: {{ 'libase.review_points.body_label' | t | json }},
+    photoOptional: {{ 'libase.review_points.photo_optional' | t | json }},
+    ratingRequired: {{ 'libase.review_points.rating_required' | t | json }},
+    bodyRequired: {{ 'libase.review_points.body_required' | t | json }},
+    anonymous: {{ 'libase.review_points.anonymous' | t | json }},
+    submitting: {{ 'libase.review_points.submitting' | t | json }},
+    photoSubmitted: {{ 'libase.review_points.photo_submitted' | t | json }},
+    resubmitted: {{ 'libase.review_points.resubmitted' | t | json }},
+    noAwardConfirmed: {{ 'libase.review_points.no_award_confirmed' | t | json }},
+    storageWarning: {{ 'libase.review_points.storage_warning' | t | json }},
+    pendingNotice: {{ 'libase.review_points.pending_notice' | t | json }},
+    thankYou: {{ 'libase.review_points.thank_you' | t | json }},
+    close: {{ 'libase.review_points.close' | t | json }},
+    photoReviewsTitle: {{ 'libase.review_points.photo_reviews_title' | t | json }},
+    photoHistoryNote: {{ 'libase.review_points.photo_history_note' | t | json }},
+    photoHistoryEmpty: {{ 'libase.review_points.photo_history_empty' | t | json }},
+    photoLoadFailed: {{ 'libase.review_points.photo_load_failed' | t | json }},
+    statusPending: {{ 'libase.review_points.status_pending' | t | json }},
+    statusApproved: {{ 'libase.review_points.status_approved' | t | json }},
+    statusRejected: {{ 'libase.review_points.status_rejected' | t | json }},
+    photoReview: {{ 'libase.review_points.photo_review' | t | json }},
+    submittedPhoto: {{ 'libase.review_points.submitted_photo' | t | json }},
+    rejectionReason: {{ 'libase.review_points.rejection_reason' | t | json }},
+    rejectionReasonFallback: {{ 'libase.review_points.rejection_reason_fallback' | t | json }},
+    resubmitButton: {{ 'libase.review_points.resubmit_button' | t | json }},
+    resubmitTitle: {{ 'libase.review_points.resubmit_title' | t | json }},
+    replacementPhoto: {{ 'libase.review_points.replacement_photo' | t | json }},
+    resubmitNote: {{ 'libase.review_points.resubmit_note' | t | json }},
+    resubmitFailed: {{ 'libase.review_points.resubmit_failed' | t | json }},
+    loading: {{ 'libase.review_points.loading' | t | json }},
+    refresh: {{ 'libase.review_points.refresh' | t | json }},
+    refreshing: {{ 'libase.review_points.refreshing' | t | json }},
+    copyFailed: {{ 'libase.review_points.copy_failed' | t | json }}
+  }
+};
+</script>
+<script src="{{ 'libase-point-management.js' | asset_url }}" defer></script>
+
+{% endunless %}
+
+{% schema %}
+{
+  "name": "ポイント管理",
+  "settings": [
+    { "type": "textarea", "id": "photo_review_note", "label": "写真の審査・ポイント付与の案内" },
+    { "type": "text", "id": "photo_criteria_note", "label": "写真の審査基準の案内" },
+    { "type": "textarea", "id": "photo_email_note", "label": "差し戻しメール・再投稿の案内" }
+  ],
+  "presets": [{ "name": "ポイント管理" }]
+}
+{% endschema %}
+

@@ -1,0 +1,40 @@
+.photo-review-guide { color: #555; font-size: 13px; line-height: 1.8; margin: 0 0 16px; }
+.photo-review-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin: 16px 0 12px; font-size: 13px; }
+.photo-review-toolbar select, .photo-review-dialog select { min-height: 38px; border: 1px solid #c8c8c8; border-radius: 6px; background: white; padding: 8px; color: #222; font: inherit; }
+.photo-review-message { margin: 10px 0; font-size: 13px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
+.photo-review-message:empty { display: none; }
+.photo-review-message.is-error { color: #a02717; }
+.photo-review-message.is-warning { color: #7b5100; background: #fff7e6; padding: 10px 12px; border-radius: 6px; }
+.photo-review-message.is-success { color: #19623f; }
+.photo-review-note { font-size: 12px; color: #666; line-height: 1.7; margin-top: 7px; overflow-wrap: anywhere; }
+.photo-review-badge { display: inline-block; border-radius: 5px; font-size: 12px; padding: 4px 8px; font-weight: 600; }
+.photo-review-badge.pending { color: #795100; background: #fff1cf; }
+.photo-review-badge.rejected { color: #9c2f21; background: #fff0ed; }
+.photo-review-badge.approved { color: #1a6242; background: #e8f4ed; }
+.photo-review-badge.legacy { color: #555; background: #efefef; }
+.photo-review-photo { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 4px; margin-top: 8px; color: #24518b; font-size: 12px; }
+.photo-review-photo img { display: block; width: 96px; height: 96px; object-fit: contain; border: 1px solid #e5e5e5; border-radius: 6px; background: #f8f8f8; }
+.photo-review-reason { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 240px; margin-top: 8px; line-height: 1.6; font-size: 12px; }
+.photo-review-actions { display: flex; gap: 7px; flex-wrap: wrap; margin-top: 8px; }
+.photo-review-actions .btn { min-height: 36px; }
+.photo-review-retry { margin-top: 8px; }
+#reviews-table .review-body { white-space: pre-wrap; max-height: 9em; overflow: auto; text-overflow: clip; overflow-wrap: anywhere; line-height: 1.6; }
+#reviews-table .review-product-link { color: #24518b; text-decoration: underline; text-underline-offset: 2px; }
+#reviews-table .btn:disabled, .photo-review-dialog button:disabled { opacity: .5; cursor: wait; }
+.photo-review-dialog { border: none; border-radius: 14px; width: min(540px, calc(100% - 32px)); max-height: calc(100dvh - 32px); padding: 24px; margin: auto; color: #222; box-shadow: 0 24px 100px #0004; }
+.photo-review-dialog::backdrop { background: #0007; }
+.photo-review-dialog h2 { font-size: 19px; margin-bottom: 12px; }
+.photo-review-dialog-product { margin-bottom: 12px; font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
+.photo-review-dialog label { display: block; font-size: 13px; font-weight: 600; margin: 18px 0 7px; }
+.photo-review-dialog select, .photo-review-dialog textarea { width: 100%; }
+.photo-review-dialog textarea { padding: 12px; border: 1px solid #bbb; border-radius: 6px; font: inherit; line-height: 1.7; resize: vertical; }
+.photo-review-dialog-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
+.photo-review-dialog-actions button { min-height: 42px; }
+.photo-review-dialog :focus-visible, .photo-review-toolbar :focus-visible, #reviews-table :focus-visible { outline: 3px solid #7aa5d7; outline-offset: 3px; }
+@media (max-width: 700px) {
+  .header { align-items: flex-start; gap: 16px; flex-direction: column; padding: 18px 16px; }
+  .tabs { flex-wrap: wrap; }
+  #section-reviews .card { padding: 18px 14px; }
+  .photo-review-toolbar select { flex: 1; }
+  .photo-review-dialog { padding: 20px; }
+}

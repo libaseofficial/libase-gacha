@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex, nofollow">
+  <title>レビュー写真の確認・再投稿 | LIBASE</title>
+  <link rel="stylesheet" href="/review-photo.css">
+  <script src="/review-photo.js" defer></script>
+</head>
+<body>
+  <main class="review-photo-page">
+    <header class="review-photo-header">
+      <a href="https://libase.shop" class="review-photo-brand" aria-label="LIBASE ホーム">LIBASE</a>
+      <h1>レビュー写真の確認・再投稿</h1>
+      <p>ご投稿いただき、ありがとうございます。</p>
+    </header>
+
+    <section class="review-photo-card" aria-labelledby="photo-product-title" aria-busy="true" id="photo-review-card">
+      <p id="photo-loading" role="status">写真の確認状況を読み込んでいます…</p>
+      <div id="photo-review-content" hidden>
+        <p class="review-photo-label">レビュー対象の商品</p>
+        <h2 id="photo-product-title"></h2>
+        <p id="photo-status" class="review-photo-status" role="status"></p>
+        <p id="photo-status-description" class="review-photo-description"></p>
+
+        <div id="photo-rejection" class="review-photo-rejection" hidden>
+          <h3>ご確認いただきたい箇所</h3>
+          <p id="photo-rejection-reason"></p>
+        </div>
+
+        <figure id="photo-current-figure" class="review-photo-figure" hidden>
+          <img id="photo-current-image" alt="現在投稿されている写真" referrerpolicy="no-referrer" width="360" height="280">
+          <figcaption>現在投稿されている写真</figcaption>
+        </figure>
+
+        <form id="photo-resubmit-form" hidden>
+          <h3>写真をもう一度投稿する</h3>
+          <p class="review-photo-description">上の確認箇所を参考に、今回ご購入いただいた商品が分かる写真をお選びください。レビュー本文の再入力は不要です。</p>
+          <label for="photo-file">新しい写真 <span>（必須）</span></label>
+          <input id="photo-file" name="file" type="file" accept="image/jpeg,image/png,image/webp,image/gif" required aria-describedby="photo-file-help">
+          <p id="photo-file-help" class="review-photo-help">JPEG・PNG・WebP・GIF ／ 1枚・10MBまで</p>
+          <figure id="photo-selected-figure" class="review-photo-figure" hidden>
+            <img id="photo-selected-image" alt="再投稿する写真のプレビュー" width="360" height="280">
+            <figcaption>再投稿する写真</figcaption>
+          </figure>
+          <p class="review-photo-policy">写真の再投稿後、内容を確認します。承認後に1,000ポイントを付与します。審査中・差し戻しの間はポイントを付与しません。</p>
+          <button type="submit" id="photo-submit">写真を再投稿する</button>
+        </form>
+      </div>
+      <p id="photo-feedback" class="review-photo-feedback" role="alert" aria-live="polite"></p>
+      <button type="button" id="photo-load-retry" class="review-photo-secondary" hidden>もう一度読み込む</button>
+    </section>
+
+    <footer class="review-photo-footer">
+      <p>写真の審査は、レビュー評価の星数や感想の良し悪しにかかわらず行います。</p>
+      <a href="https://libase.shop/pages/point">ポイント管理ページへ</a>
+      <p>お問い合わせ：<a href="mailto:support@libase.shop">support@libase.shop</a></p>
+    </footer>
+  </main>
+</body>
+</html>
