@@ -1,4 +1,5 @@
 import express from 'express';
+import basicAuth from 'express-basic-auth';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { once } from 'node:events';
 import { readConfig, SurveyError } from './form.mjs';
@@ -37,7 +38,7 @@ function validToken(secret, subject, token) {
   return Number(expires) > Date.now() && matches(signature, formToken(secret, subject, expires).split('.')[1]);
 }
 
-export function registerSurvey(app, { pool, shop, getAccessToken, adminAuth, env = process.env,
+export function registerSurvey(app, { pool, shop, getAccessToken, env = process.env,
   store = surveyStore(pool, shop), shopify = surveyShopify({ shop, getAccessToken }) }) {
   const secret = env.LIBASE_SURVEY_PROXY_SECRET || env.SHOPIFY_CLIENT_SECRET;
   const enabled = env.LIBASE_SURVEY_ENABLED === 'true' && secret?.length >= 16;
@@ -135,7 +136,13 @@ export function registerSurvey(app, { pool, shop, getAccessToken, adminAuth, env
   app.use('/survey', storefront);
 
   const admin = express.Router();
-  admin.use(active, noCache, (_req, res, next) => env.ADMIN_PASSWORD ? next() : res.sendStatus(404), adminAuth);
+  const adminPassword = env.LIBASE_SURVEY_ADMIN_PASSWORD;
+  admin.use(active, noCache);
+  if (adminPassword?.length >= 16) {
+    admin.use(basicAuth({ users: { admin: adminPassword }, challenge: true, realm: 'LIBASE LINE Survey' }));
+  } else {
+    admin.use((_req, res) => res.sendStatus(404));
+  }
   admin.get('/', async (req, res) => {
     const [config, stats] = await Promise.all([store.form(), store.stats()]);
     res.send(adminPage({ config, stats, token: formToken(secret, 'admin'),

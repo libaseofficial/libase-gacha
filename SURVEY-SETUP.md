@@ -7,7 +7,7 @@
 1. GitHubの変更を既存のRenderサービスにデプロイする。アンケートは `LIBASE_SURVEY_ENABLED=true` まで無効。
 2. Shopifyの既存アプリで App proxy のストアフロント側を `/apps/libase-survey`、転送先を `https://libase-gacha.onrender.com/survey` に設定する。既存のプロキシがある場合はURLを変更する前に利用状況を確認する。カスタムアプリ用クライアントシークレットと既存の `SHOPIFY_CLIENT_SECRET` が異なるときは、Renderで `LIBASE_SURVEY_PROXY_SECRET` にアンケート用アプリのシークレットを設定する。Shopify管理APIの実行には既存のアクセストークンを使用する。
 3. アプリに `read_customers`、`write_customers`、`read_discounts`、`write_discounts`、App proxy設定に必要な `write_app_proxy` が付与されていることを確認する。顧客アカウントのログイン後、ストア側プロキシが署名済みの顧客IDを返すことをテストする。
-4. Renderの既存 `DATABASE_URL` を再利用する。アンケート用テーブルは初回アクセス時に自動作成する。運用画面は `https://libase-gacha.onrender.com/admin/survey`。既存の環境変数 `ADMIN_PASSWORD` の設定が必要。
+4. Renderの既存 `DATABASE_URL` を再利用する。アンケート用テーブルは初回アクセス時に自動作成する。運用画面は `https://libase-gacha.onrender.com/admin/survey`。アンケート専用の環境変数 `LIBASE_SURVEY_ADMIN_PASSWORD` に16文字以上のパスワードを設定する。ユーザー名は `admin`。
 5. テスト時はRenderで `LIBASE_SURVEY_TEST_CUSTOMER_ID` にストアのLINE連携済みテスト顧客IDを設定し、`LIBASE_SURVEY_ENABLED=true` で反映する。検証後、テスト顧客限定の環境変数を解除する。
 
 ## Shopify FlowとCRM PLUS on LINE
