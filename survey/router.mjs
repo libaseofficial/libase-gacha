@@ -2,6 +2,7 @@ import express from 'express';
 import basicAuth from 'express-basic-auth';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { once } from 'node:events';
+import { makeLiffSurvey } from './liff.mjs';
 import { readConfig, SurveyError } from './form.mjs';
 import { COUPON_MS, surveyShopify } from './shopify.mjs';
 import { surveyStore } from './store.mjs';
@@ -53,15 +54,17 @@ export function registerSurvey(app, { pool, shop, getAccessToken, env = process.
     next();
   }
 
+  const allowCustomer = id => !env.LIBASE_SURVEY_TEST_CUSTOMER_ID || id === env.LIBASE_SURVEY_TEST_CUSTOMER_ID;
   const storefront = express.Router();
   storefront.use(active, noCache, async (req, res, next) => {
     const customerId = proxyCustomer(req.originalUrl.split('?')[1], { secret, shop });
     if (customerId === null) return res.sendStatus(403);
     if (!customerId) return res.status(401).send(infoPage('ログインが必要です', 'マイページにログインしてからアンケートを開いてください。'));
-    if (env.LIBASE_SURVEY_TEST_CUSTOMER_ID && customerId !== env.LIBASE_SURVEY_TEST_CUSTOMER_ID) {
+    if (!allowCustomer(customerId)) {
       return res.status(404).send(infoPage('アンケート準備中', '現在公開準備中です。'));
     }
     req.surveyCustomer = customerId;
+    req.surveyPath = path;
     next();
   });
   async function requireLine(customerId) {
@@ -70,11 +73,12 @@ export function registerSurvey(app, { pool, shop, getAccessToken, env = process.
     }
   }
 
-  storefront.get('/', async (req, res) => {
+  const form = express.Router();
+  form.get('/', async (req, res) => {
     const customer = req.surveyCustomer;
     await requireLine(customer);
     const [config, row] = await Promise.all([store.form(), store.get(customer)]);
-    res.send(surveyPage({ config, row, token: formToken(secret, customer), path }));
+    res.send(surveyPage({ config, row, token: formToken(secret, customer), path: req.surveyPath, lineMode: req.surveyLine }));
   });
 
   storefront.get('/coupon', async (req, res) => {
@@ -97,7 +101,7 @@ export function registerSurvey(app, { pool, shop, getAccessToken, env = process.
       `<a class="button" href="${url}">15%OFFでお買い物する</a>`));
   });
 
-  storefront.post('/', formBody, async (req, res) => {
+  form.post('/', formBody, async (req, res) => {
     const customer = req.surveyCustomer;
     if (!validToken(secret, customer, req.body?.csrf)) throw new SurveyError(403, 'ページを開き直してから送信してください。');
     await requireLine(customer);
@@ -109,8 +113,8 @@ export function registerSurvey(app, { pool, shop, getAccessToken, env = process.
       if (!(error instanceof SurveyError)) throw error;
       const config = await store.form();
       const row = await store.get(customer);
-      res.status(error.status).send(surveyPage({ config, row, token: formToken(secret, customer), path,
-        message: error.message, submitted: req.body.version === String(config.version) ? req.body : undefined }));
+      res.status(error.status).send(surveyPage({ config, row, token: formToken(secret, customer), path: req.surveyPath,
+        lineMode: req.surveyLine, message: error.message, submitted: req.body.version === String(config.version) ? req.body : undefined }));
       return;
     }
     try {
@@ -118,22 +122,26 @@ export function registerSurvey(app, { pool, shop, getAccessToken, env = process.
     } catch (error) {
       console.error('LIBASE survey sync:', error.message);
       res.status(503).send(infoPage('回答を保存しました', '連携処理に時間がかかっています。システムが自動で再試行します。',
-        `<a href="${path}">アンケートを開く</a>`));
+        `<a href="${req.surveyPath}">アンケートを開く</a>`, req.surveyLine));
       return;
     }
     res.send(infoPage('ご回答ありがとうございます', first
       ? '15%OFFクーポンの配信を受け付けました。LIBASE公式LINEをご確認ください。'
-      : 'アンケートの回答を更新しました。'));
+      : 'アンケートの回答を更新しました。', req.surveyLine ? '' : undefined, req.surveyLine));
   });
 
   const handleError = (error, _req, res, next) => {
     if (res.headersSent) return next(error);
-    if (error instanceof SurveyError) return res.status(error.status).send(infoPage('LINEアンケート', error.message));
+    if (error instanceof SurveyError) return res.status(error.status)
+      .send(infoPage('LINEアンケート', error.message, _req.surveyLine ? '' : undefined, _req.surveyLine));
     console.error('LIBASE survey:', error.message);
     res.status(error.status === 413 ? 413 : 503).send(infoPage('LINEアンケート', '時間をおいてから、もう一度お試しください。'));
   };
-  storefront.use(handleError);
+  storefront.use(form, handleError);
   app.use('/survey', storefront);
+  const liff = makeLiffSurvey({ env, secret, shopify, active, noCache, allowCustomer });
+  liff.router.use('/answer', liff.authorize, form, handleError);
+  app.use('/survey-line', liff.router);
 
   const admin = express.Router();
   const adminPassword = env.LIBASE_SURVEY_ADMIN_PASSWORD;
