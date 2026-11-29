@@ -108,9 +108,9 @@ export function registerSurvey(app, { pool, shop, getAccessToken, env = process.
     let first;
     try {
       first = !(await store.get(customer))?.coupon_queued;
-      await store.save(customer, req.body.version, req.body);
+      await store.save(customer, req.body.version, req.body, { firstOnly: req.surveyInvite });
     } catch (error) {
-      if (!(error instanceof SurveyError)) throw error;
+      if (!(error instanceof SurveyError) || (req.surveyInvite && error.status === 409 && await store.get(customer))) throw error;
       const config = await store.form();
       const row = await store.get(customer);
       res.status(error.status).send(surveyPage({ config, row, token: formToken(secret, customer), path: req.surveyPath,
@@ -139,7 +139,7 @@ export function registerSurvey(app, { pool, shop, getAccessToken, env = process.
   };
   storefront.use(form, handleError);
   app.use('/survey', storefront);
-  const liff = makeLiffSurvey({ env, secret, shopify, active, noCache, allowCustomer });
+  const liff = makeLiffSurvey({ env, secret, shopify, store, active, noCache, allowCustomer });
   liff.router.use('/answer', liff.authorize, form, handleError);
   app.use('/survey-line', liff.router);
 
