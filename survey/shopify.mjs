@@ -94,14 +94,14 @@ export function surveyShopify({ shop, getAccessToken, fetcher = fetch }) {
       if (!existing) {
         const { discountCodeBasicCreate: result } = await execute(CREATE_DISCOUNT, {
           input: {
-            title: 'LIBASE LINEアンケート 15%OFF',
+            title: 'LIBASE LINEアンケート 500円引き',
             code: row.coupon_code,
             startsAt: start.toISOString(),
             endsAt: expires.toISOString(),
             context: { customers: { add: [id] } },
             usageLimit: 1,
             appliesOncePerCustomer: true,
-            customerGets: { value: { percentage: 0.15 }, items: { all: true } },
+            customerGets: { value: { discountAmount: { amount: "500", appliesOnEachItem: false } }, items: { all: true } },
             combinesWith: { orderDiscounts: false, productDiscounts: false, shippingDiscounts: false }
           }
         });
