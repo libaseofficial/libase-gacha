@@ -78,7 +78,10 @@ test('saved response survives failure, recovers with the same coupon and never r
         if (couponCalls.length === 1) throw new Error('Temporary Shopify error');
       }
     };
-    await store.save('321', '2', body);
+    await store.save('321', '2', body, { firstOnly: true });
+    await assert.rejects(store.save('321', '2', { ...body, accessory: ['watch'] }, { firstOnly: true }),
+      /回答済み/);
+    assert.deepEqual((await store.get('321')).answers.accessory, ['necklace', 'ring']);
     await assert.rejects(store.sync('321', shopify), /Temporary Shopify/);
     assert.equal((await store.get('321')).coupon_queued, false);
     assert.equal((await store.pending())[0].customer_id, '321');
@@ -222,6 +225,59 @@ test('LIFF endpoint requires verified identity and rechecks the active LINE link
     assert.equal((await answer(cookie.replace('321', '765'))).status, 303);
     linked = 'U' + 'c'.repeat(32);
     assert.equal((await answer(cookie)).status, 403);
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+  }
+});
+
+test('invite links are minted only by Flow and cannot select, reuse or reveal a different customer', async () => {
+  const app = express();
+  const origin = 'https://survey.example';
+  const inviteSecret = 'invitation-test-secret-with-32-bytes';
+  const intendedLine = 'U' + 'a'.repeat(32);
+  let linked = intendedLine;
+  let answered = false;
+  const liff = makeLiffSurvey({
+    env: {
+      LIBASE_SURVEY_LINE_CHANNEL_ID: '1234567890', LIBASE_SURVEY_LIFF_ID: '1234567890-AbC123',
+      LIBASE_SURVEY_LIFF_ORIGIN: origin, LIBASE_SURVEY_LINE_MODE: 'invite', LIBASE_SURVEY_INVITE_SECRET: inviteSecret
+    },
+    secret,
+    active: (_req, _res, next) => next(), noCache: (_req, _res, next) => next(),
+    allowCustomer: id => id === '321',
+    store: { get: async id => id === '321' && answered ? { answers: { private: true } } : null },
+    shopify: { lineForCustomer: async id => id === '321' ? linked : null },
+    verify: async token => token === 'valid' ? 'U' + 'c'.repeat(32) : null
+  });
+  liff.router.get('/answer', liff.authorize, (req, res) => res.json({ customer: req.surveyCustomer, firstOnly: req.surveyInvite }));
+  liff.router.use((error, _req, res, _next) => res.sendStatus(error.status || 500));
+  app.use('/survey-line', liff.router);
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const base = `http://127.0.0.1:${server.address().port}/survey-line`;
+  const post = (path, body, headers = {}) => fetch(base + path, {
+    method: 'POST', headers: { 'content-type': 'application/json', origin, ...headers }, body: JSON.stringify(body)
+  });
+  const issue = (customer, bearer = inviteSecret) => post('/invite', { customer }, { authorization: 'Bearer ' + bearer });
+  const exchange = (invite, idToken = 'valid') => post('/session', { invite, idToken, customerId: '999' });
+  const answer = cookie => fetch(base + '/answer', { headers: { cookie } });
+  try {
+    assert.equal((await issue('321', 'bad')).status, 403);
+    assert.equal((await (await issue('777')).json()).url, '');
+    const { url } = await (await issue('gid://shopify/Customer/321')).json();
+    const { hash } = new URL(url);
+    const token = hash.slice('#invite='.length);
+    assert.equal((await exchange(token, 'bad')).status, 401);
+    assert.equal((await exchange((token[0] === 'A' ? 'B' : 'A') + token.slice(1))).status, 410);
+    const cookie = (await exchange(token)).headers.get('set-cookie').split(';')[0];
+    assert.deepEqual(await (await answer(cookie)).json(), { customer: '321', firstOnly: true });
+    linked = 'U' + 'd'.repeat(32);
+    assert.equal((await answer(cookie)).status, 403);
+    linked = intendedLine;
+    answered = true;
+    assert.equal((await answer(cookie)).status, 409);
+    assert.equal((await exchange(token)).status, 409);
+    assert.equal((await (await issue('321')).json()).url, '');
   } finally {
     await new Promise(resolve => server.close(resolve));
   }
