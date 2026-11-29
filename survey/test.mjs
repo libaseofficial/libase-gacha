@@ -123,7 +123,7 @@ test('discount is customer-specific and Flow is queued only after coupon details
   assert.deepEqual(input.context, { customers: { add: ['gid://shopify/Customer/321'] } });
   assert.equal(input.usageLimit, 1);
   assert.equal(Date.parse(input.endsAt) - Date.parse(input.startsAt), 7 * 86400000);
-  assert.equal(input.customerGets.value.percentage, 0.15);
+  assert.deepEqual(input.customerGets.value, { discountAmount: { amount: "500", appliesOnEachItem: false } });
   assert.equal(operations[2].variables.fields[0].value, 'TEST');
   assert.deepEqual(operations.at(-1).variables.tags, [READY_TAG]);
 });
