@@ -30,3 +30,11 @@
 管理者は質問文、選択肢、選択肢ごとのタグを編集できる。タグの完全名は `libase-survey:<質問ID>:<タグ末尾>`。過去の回答とタグは回答者が再回答したときに更新される。商品案内はShopify顧客セグメントを作り、CRM PLUSからそのセグメントを選択する。
 
 日付は月日のみ。回答を編集してもクーポンの発行条件や期限は更新されない。他の割引との併用なし。回答・割引の再連携待ちはRender稼働中に再試行する。
+
+## LINEアプリ内で回答する導線（LIFF）
+
+1. LIBASEのCRM PLUS on LINEで使用中のLINEログインチャネルに、LIFFアプリを追加する。エンドポイントは `https://libase-gacha.onrender.com/survey-line/start`。画面サイズはFull、スコープは `openid`。
+2. Renderに `LIBASE_SURVEY_LINE_CHANNEL_ID` と `LIBASE_SURVEY_LIFF_ID` を登録する。チャネルシークレットやアクセストークンの追加設定は不要。設定が入るまでLIFF経路は無効。
+3. LINEアプリ内で発行されたIDトークンをLINEの公式APIで検証し、CRM PLUSが保存したShopify顧客の `socialplus.line` と現行の `line` タグで本人を照合する。連携済みの会員はShopifyへの再ログインなしで回答できる。署名済みセッションを発行し、回答ページでは現在も同じLINE IDが紐づいていることを確認する。
+4. LINE案内用Flowに `https://liff.line.me/<LIFF ID>` を設定する。クーポン用FlowのLINE本文では、Add a variable → customer → metafield → `libase.survey_coupon` の値を選ぶ。既存のShopify経由フォームはマイページでの回答時に使える。
+5. テスト顧客限定のまま、実機のLINEトークで起動、本人照合、回答、タグ反映、発行済みクーポンがLINE本文に表示されることを確認する。その後、本番向けに切り替える。
