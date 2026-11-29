@@ -34,19 +34,20 @@ export function surveyStore(pool, shop) {
       return (await query('SELECT * FROM libase_survey_responses WHERE shop=$1 AND customer_id=$2',
         [shop, customerId])).rows[0];
     },
-    async save(customerId, version, body) {
+    async save(customerId, version, body, { firstOnly = false } = {}) {
       const config = await form();
       if (String(config.version) !== version) throw new SurveyError(409, '質問が更新されました。最新のフォームから回答してください。');
       const answers = readAnswers(config.questions, body);
       const tags = tagsFor(config.questions, answers);
       const code = 'LS' + randomBytes(12).toString('hex').toUpperCase();
-      await query(`INSERT INTO libase_survey_responses
+      const result = await query(`INSERT INTO libase_survey_responses
         (shop,customer_id,form_version,answers,desired_tags,coupon_code)
         VALUES ($1,$2,$3,$4,$5,$6)
-        ON CONFLICT (shop,customer_id) DO UPDATE SET
+        ON CONFLICT (shop,customer_id) ${firstOnly ? 'DO NOTHING' : `DO UPDATE SET
         form_version=excluded.form_version, answers=excluded.answers, desired_tags=excluded.desired_tags,
-        updated_at=now(), synced_at=null`,
+        updated_at=now(), synced_at=null`} RETURNING customer_id`,
       [shop, customerId, config.version, answers, tags, code]);
+      if (firstOnly && !result.rows.length) throw new SurveyError(409, 'このアンケートは回答済みです。');
     },
     async sync(customerId, shopify, retry = false) {
       // Commit the start date before contacting Shopify, so retries keep the same code and expiry.
