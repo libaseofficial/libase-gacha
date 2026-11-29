@@ -127,9 +127,13 @@ test('discount is customer-specific and Flow is queued only after coupon details
 test('storefront requires a signed customer and CSRF token tied to that customer', async () => {
   const app = express();
   registerSurvey(app, {
-    shop, adminAuth: (_req, _res, next) => next(), env: { LIBASE_SURVEY_ENABLED: 'true', LIBASE_SURVEY_PROXY_SECRET: secret, LIBASE_SURVEY_RETRY: 'false' },
+    shop, env: {
+      LIBASE_SURVEY_ENABLED: 'true', LIBASE_SURVEY_PROXY_SECRET: secret,
+      LIBASE_SURVEY_RETRY: 'false', LIBASE_SURVEY_ADMIN_PASSWORD: 'test-only-admin-password'
+    },
     store: {
       form: async () => ({ version: 1, questions }),
+      stats: async () => ({ total: 0, queued: 0, pending: 0, tags: [] }),
       get: async () => null,
       save: async () => {},
       sync: async () => {}
@@ -140,6 +144,10 @@ test('storefront requires a signed customer and CSRF token tied to that customer
   await once(server, 'listening');
   const base = `http://127.0.0.1:${server.address().port}/survey`;
   try {
+    const admin = new URL('/admin/survey', base);
+    assert.equal((await fetch(admin)).status, 401);
+    const authorization = 'Basic ' + Buffer.from('admin:test-only-admin-password').toString('base64');
+    assert.match(await (await fetch(admin, { headers: { authorization } })).text(), /LINEアンケート管理/);
     assert.equal((await fetch(base)).status, 403);
     assert.equal((await fetch(base + '?' + signed(''))).status, 401);
     assert.equal((await fetch(base + '?' + signed('999'))).status, 403);
