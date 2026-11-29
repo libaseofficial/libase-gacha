@@ -7,6 +7,7 @@ import { dirname, join } from 'path';
 import crypto from 'crypto';
 import multer from 'multer';
 import fs from 'fs';
+import { registerSurvey } from './survey/router.mjs';
 import { createLpRouter } from './lp/router.mjs';
 import { createPhotoModeration } from './review-photos/moderation.mjs';
 import { createPhotoAdminOriginGuard, registerReviewPhotoRoutes } from './review-photos/routes.mjs';
@@ -37,19 +38,6 @@ const imageUpload = (req, res, next) => upload.single('file')(req, res, error =>
     message: error.code === 'LIMIT_FILE_SIZE' ? '画像は10MB以下にしてください' : (error.status ? error.message : '画像を1枚選択してアップロードしてください')
   });
 });
-
-const legacyCors = cors();
-app.use((req, res, next) => req.path === '/lp' || req.path.startsWith('/lp/') ? next() : legacyCors(req, res, next));
-app.use((req, res, next) => {
-  if (req.path === '/lp' || req.path.startsWith('/lp/')) return next();
-  if (req.path === '/webhook/orders-paid' || req.path === '/webhook/orders-cancelled' || req.path === '/webhook/customers-created' || req.path === '/webhook/customers-deleted') {
-    express.raw({ type: 'application/json' })(req, res, next);
-  } else {
-    express.json()(req, res, next);
-  }
-});
-app.use(express.static(join(__dirname, 'public')));
-app.use('/uploads', express.static(join(__dirname, 'uploads')));
 
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
@@ -209,16 +197,32 @@ async function loadAccessToken() {
 }
 
 const accessTokenReady = loadAccessToken();
+const adminAuth = basicAuth({
+  users: { 'admin': process.env.ADMIN_PASSWORD || 'libase2024' },
+  challenge: true
+});
+const survey = registerSurvey(app, {
+  pool, shop: SHOPIFY_SHOP, adminAuth,
+  getAccessToken: async () => { await accessTokenReady; return ACCESS_TOKEN; }
+});
+const legacyCors = cors();
+app.use((req, res, next) => req.path === '/lp' || req.path.startsWith('/lp/') ? next() : legacyCors(req, res, next));
+app.use((req, res, next) => {
+  if (req.path === '/lp' || req.path.startsWith('/lp/')) return next();
+  if (req.path === '/webhook/orders-paid' || req.path === '/webhook/orders-cancelled' || req.path === '/webhook/customers-created' || req.path === '/webhook/customers-deleted') {
+    express.raw({ type: 'application/json' })(req, res, next);
+  } else {
+    express.json()(req, res, next);
+  }
+});
+app.use(express.static(join(__dirname, 'public')));
+app.use('/uploads', express.static(join(__dirname, 'uploads')));
+
 const lpOffers = createLpRouter({
   pool, shop: SHOPIFY_SHOP,
   getAccessToken: async () => { await accessTokenReady; return ACCESS_TOKEN; }
 });
 app.use('/lp', lpOffers.router);
-
-const adminAuth = basicAuth({
-  users: { 'admin': process.env.ADMIN_PASSWORD || 'libase2024' },
-  challenge: true
-});
 
 const reviewPhotos = createPhotoModeration({
   pool, shop: SHOPIFY_SHOP, normalizePermanentImageUrl,
@@ -1600,6 +1604,7 @@ app.post('/webhook/customers-deleted', async (req, res) => {
   if (!customerId) return res.status(200).send('no customer');
 
   try {
+    await survey.remove(customerId);
     await pool.query('DELETE FROM customer_points WHERE customer_id = $1 AND shop_domain = $2', [customerId, SHOPIFY_SHOP]);
     await pool.query('DELETE FROM point_logs WHERE customer_id = $1 AND shop_domain = $2', [customerId, SHOPIFY_SHOP]);
     await pool.query('DELETE FROM gacha_history WHERE customer_id = $1', [customerId]);
