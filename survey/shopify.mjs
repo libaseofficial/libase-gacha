@@ -46,8 +46,38 @@ export function surveyShopify({ shop, getAccessToken, fetcher = fetch }) {
     requireSuccess(data[action]);
   }
 
+  const lineValue = customer =>
+    customer?.tags.includes('line') && /^U[0-9a-f]{32}$/i.test(customer.line?.value || '')
+      ? customer.line.value : null;
+
   return {
     tags,
+    async lineForCustomer(customerId) {
+      const { customer } = await execute(`query SurveyLinkedLine($id: ID!) {
+        customer(id: $id) { tags line: metafield(namespace: "socialplus", key: "line") { value } }
+      }`, { id: gid(customerId) });
+      return lineValue(customer);
+    },
+    async customerForLine(subject) {
+      let cursor = null;
+      let match = null;
+      do {
+        const { customers } = await execute(`query SurveyLinkedCustomers($cursor: String) {
+          customers(first: 250, after: $cursor, query: "tag:line") {
+            nodes { id tags line: metafield(namespace: "socialplus", key: "line") { value } }
+            pageInfo { hasNextPage endCursor }
+          }
+        }`, { cursor });
+        for (const customer of customers.nodes) {
+          if (lineValue(customer) !== subject) continue;
+          if (match) throw new Error('Multiple Shopify customers are linked to this LINE account');
+          match = customer.id.match(/^gid:\/\/shopify\/Customer\/(\d+)$/)?.[1];
+          if (!match) throw new Error('LINE matched a customer with an invalid Shopify ID');
+        }
+        cursor = customers.pageInfo.hasNextPage ? customers.pageInfo.endCursor : null;
+      } while (cursor);
+      return match;
+    },
     async syncTags(customerId, current, desired) {
       await changeTags('tagsRemove', customerId, current.filter(tag => tag.startsWith(TAG_PREFIX) && !desired.includes(tag)));
       await changeTags('tagsAdd', customerId, desired.filter(tag => !current.includes(tag)));
