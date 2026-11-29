@@ -67,7 +67,7 @@ function submittedAnswer(question, submitted) {
 export function surveyPage({ config, row, token, path, message, submitted, lineMode }) {
   const edit = Boolean(row);
   return page(edit ? 'アンケートの回答を編集' : 'LIBASE LINEアンケート', `
-<p>${edit ? '好みやご予定が変わったら、いつでも回答を更新できます。' : '回答いただいた方に、7日間使える15%OFFクーポンをLINEでお送りします。'}</p>
+<p>${edit ? '好みやご予定が変わったら、いつでも回答を更新できます。' : '回答いただいた方に、7日間使える500円引きクーポンをLINEでお送りします。'}</p>
 ${message ? `<p class="notice" role="alert">${escape(message)}</p>` : ''}
 ${row?.synced_at === null ? '<p class="notice">回答は保存済みです。反映をもう一度試すには、下の保存ボタンを押してください。</p>' : ''}
 <form action="${path}" method="post">${hidden('csrf', token)}${hidden('version', config.version)}

@@ -97,8 +97,8 @@ export function registerSurvey(app, { pool, shop, getAccessToken, env = process.
       dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Tokyo'
     }).format(expires);
     const url = `https://libase.shop/discount/${encodeURIComponent(row.coupon_code)}?redirect=%2Fcollections%2Fall`;
-    res.send(infoPage('アンケート特典 15%OFF', `クーポンコード ${row.coupon_code} ／ 有効期限 ${expiry}`,
-      `<a class="button" href="${url}">15%OFFでお買い物する</a>`));
+    res.send(infoPage('アンケート特典', `クーポンコード ${row.coupon_code} ／ 有効期限 ${expiry}`,
+      `<a class="button" href="${url}">クーポンを適用してお買い物する</a>`));
   });
 
   form.post('/', formBody, async (req, res) => {
@@ -126,7 +126,7 @@ export function registerSurvey(app, { pool, shop, getAccessToken, env = process.
       return;
     }
     res.send(infoPage('ご回答ありがとうございます', first
-      ? '15%OFFクーポンの配信を受け付けました。LIBASE公式LINEをご確認ください。'
+      ? '500円引きクーポンの配信を受け付けました。LIBASE公式LINEをご確認ください。'
       : 'アンケートの回答を更新しました。', req.surveyLine ? '' : undefined, req.surveyLine));
   });
 
