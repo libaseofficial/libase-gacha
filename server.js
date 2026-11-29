@@ -202,7 +202,7 @@ const adminAuth = basicAuth({
   challenge: true
 });
 const survey = registerSurvey(app, {
-  pool, shop: SHOPIFY_SHOP, adminAuth,
+  pool, shop: SHOPIFY_SHOP,
   getAccessToken: async () => { await accessTokenReady; return ACCESS_TOKEN; }
 });
 const legacyCors = cors();
