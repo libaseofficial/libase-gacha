@@ -8,6 +8,7 @@ import { questions, readAnswers, readConfig, tagsFor, READY_TAG } from './form.m
 import { proxyCustomer, registerSurvey } from './router.mjs';
 import { surveyShopify } from './shopify.mjs';
 import { surveyStore } from './store.mjs';
+import { makeLiffSurvey, verifyLineToken } from './liff.mjs';
 
 const shop = 's62nix-7r.myshopify.com';
 const secret = 'test-only-proxy-secret-1234';
@@ -158,6 +159,69 @@ test('storefront requires a signed customer and CSRF token tied to that customer
     assert.equal((await fetch(base + '?' + signed('765'), { method: 'POST', body: form })).status, 403);
     const result = await fetch(base + '?' + signed('321'), { method: 'POST', body: form });
     assert.match(await result.text(), /配信を受け付けました/);
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+  }
+});
+
+test('LINE identity comes from the official verifier for this channel', async () => {
+  const subject = 'U' + 'a'.repeat(32);
+  const clientId = '1234567890';
+  const verification = async (url, init) => {
+    assert.equal(url, 'https://api.line.me/oauth2/v2.1/verify');
+    assert.equal(init.body.get('client_id'), clientId);
+    return Response.json({ iss: 'https://access.line.me', aud: clientId, exp: Date.now() / 1000 + 60, sub: subject });
+  };
+  assert.equal(await verifyLineToken('a.b.c', clientId, verification), subject);
+  assert.equal(await verifyLineToken(subject, clientId, verification), null);
+  assert.equal(await verifyLineToken('a.b.c', clientId, async () =>
+    Response.json({ iss: 'https://access.line.me', aud: 'another-channel', exp: Date.now() / 1000 + 60, sub: subject })), null);
+});
+
+test('LIFF endpoint requires verified identity and rechecks the active LINE link', async () => {
+  const app = express();
+  const originalSubject = 'U' + 'b'.repeat(32);
+  let linked = originalSubject;
+  const origin = 'https://survey.example';
+  const liff = makeLiffSurvey({
+    env: { LIBASE_SURVEY_LINE_CHANNEL_ID: '1234567890', LIBASE_SURVEY_LIFF_ID: '1234567890-AbC123',
+      LIBASE_SURVEY_LIFF_ORIGIN: origin },
+    secret,
+    active: (_req, _res, next) => next(),
+    noCache: (_req, _res, next) => next(),
+    allowCustomer: id => id === '321',
+    shopify: {
+      customerForLine: async sub => sub === originalSubject ? '321' : null,
+      lineForCustomer: async id => id === '321' ? linked : null
+    },
+    verify: async token => token === 'valid' ? originalSubject : null
+  });
+  liff.router.get('/answer', liff.authorize, (req, res) => res.send(req.surveyCustomer));
+  liff.router.use((error, _req, res, _next) => res.sendStatus(error.status || 500));
+  app.use('/survey-line', liff.router);
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const base = `http://127.0.0.1:${server.address().port}/survey-line`;
+  const exchange = (idToken, requestOrigin = origin) => fetch(base + '/session', {
+    method: 'POST', headers: { origin: requestOrigin, 'content-type': 'application/json' },
+    body: JSON.stringify({ idToken, customerId: '765' })
+  });
+  const answer = cookie => fetch(base + '/answer', {
+    redirect: 'manual', headers: cookie ? { cookie } : undefined
+  });
+  try {
+    assert.equal((await answer()).status, 303);
+    assert.equal((await exchange('valid', 'https://other.example')).status, 403);
+    assert.equal((await exchange('unverified')).status, 401);
+    const response = await exchange('valid');
+    assert.equal(response.status, 204);
+    const cookieHeader = response.headers.get('set-cookie');
+    assert.match(cookieHeader, /HttpOnly; Secure; SameSite=Strict/);
+    const cookie = cookieHeader.split(';')[0];
+    assert.equal(await (await answer(cookie)).text(), '321');
+    assert.equal((await answer(cookie.replace('321', '765'))).status, 303);
+    linked = 'U' + 'c'.repeat(32);
+    assert.equal((await answer(cookie)).status, 403);
   } finally {
     await new Promise(resolve => server.close(resolve));
   }
