@@ -17,19 +17,19 @@ summary{cursor:pointer;font-weight:bold}.options{display:grid;grid-template-colu
 .options input{min-width:0;width:100%}.field-label{display:block;margin-bottom:8px}.field-label input{width:100%}
 `;
 
-function page(title, content, admin = false) {
+function page(title, content, admin = false, lineMode = false) {
   return `<!doctype html><html lang="ja"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escape(title)} | LIBASE</title><style>${css}</style></head><body>
-<main${admin ? ' class="admin"' : ''}><header><a href="https://libase.shop/">LIBASE</a><h1>${escape(title)}</h1></header>
+<main${admin ? ' class="admin"' : ''}><header>${lineMode ? '<span>LIBASE</span>' : '<a href="https://libase.shop/">LIBASE</a>'}<h1>${escape(title)}</h1></header>
 ${content}</main></body></html>`;
 }
 
 const hidden = (name, value) => `<input type="hidden" name="${name}" value="${escape(value)}">`;
 const accountLink = '<a href="https://libase.shop/account">マイページへ</a>';
 
-export function infoPage(title, message, action = accountLink) {
-  return page(title, `<p>${escape(message)}</p><p>${action}</p>`);
+export function infoPage(title, message, action = accountLink, lineMode = false) {
+  return page(title, `<p>${escape(message)}</p>${action ? `<p>${action}</p>` : ''}`, false, lineMode);
 }
 
 function dateSelect(name, max, stored, title) {
@@ -64,7 +64,7 @@ function submittedAnswer(question, submitted) {
   return Array.isArray(answer) ? answer : [answer];
 }
 
-export function surveyPage({ config, row, token, path, message, submitted }) {
+export function surveyPage({ config, row, token, path, message, submitted, lineMode }) {
   const edit = Boolean(row);
   return page(edit ? 'アンケートの回答を編集' : 'LIBASE LINEアンケート', `
 <p>${edit ? '好みやご予定が変わったら、いつでも回答を更新できます。' : '回答いただいた方に、7日間使える15%OFFクーポンをLINEでお送りします。'}</p>
@@ -75,7 +75,7 @@ ${config.questions.map(question => `<fieldset><legend>${escape(question.label)}
 <small>（${question.required ? '必須' : '任意'}${question.type === 'multiple' ? '・複数選択可' : ''}）</small></legend>
 ${fields(question, submitted ? submittedAnswer(question, submitted) : row?.answers?.[question.id])}</fieldset>`).join('')}
 <p><small>回答はLIBASEからの商品提案に利用します。大切な日は月日のみ保存します。</small></p>
-<button type="submit">${edit ? '回答を保存' : '回答を送信'}</button></form><p>${accountLink}</p>`);
+<button type="submit">${edit ? '回答を保存' : '回答を送信'}</button></form>${lineMode ? '' : `<p>${accountLink}</p>`}`, false, lineMode);
 }
 
 export function adminPage({ config, stats, token, message }) {
