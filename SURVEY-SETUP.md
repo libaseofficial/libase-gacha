@@ -38,3 +38,12 @@
 3. LINEアプリ内で発行されたIDトークンをLINEの公式APIで検証し、CRM PLUSが保存したShopify顧客の `socialplus.line` と現行の `line` タグで本人を照合する。連携済みの会員はShopifyへの再ログインなしで回答できる。署名済みセッションを発行し、回答ページでは現在も同じLINE IDが紐づいていることを確認する。
 4. LINE案内用Flowに `https://liff.line.me/<LIFF ID>` を設定する。クーポン用FlowのLINE本文では、Add a variable → customer → metafield → `libase.survey_coupon` の値を選ぶ。既存のShopify経由フォームはマイページでの回答時に使える。
 5. テスト顧客限定のまま、実機のLINEトークで起動、本人照合、回答、タグ反映、発行済みクーポンがLINE本文に表示されることを確認する。その後、本番向けに切り替える。
+
+### 別のLINEプロバイダーを使う場合
+
+- 新しい独自LINEログインチャネルでLIFFを登録し、上記の2つのIDと `LIBASE_SURVEY_LINE_MODE=invite` をRenderに設定する。
+- Renderの `LIBASE_SURVEY_INVITE_SECRET` に32文字以上のランダムな値を設定し、同じ値をShopify Flowのシークレットに登録する。
+- LINE案内用FlowのCRM PLUS送信前に Send HTTP request を入れる。POST先は `https://libase-gacha.onrender.com/survey-line/invite`。ヘッダーに `Content-Type: application/json` と `Authorization: Bearer {{secrets.libase_survey_invite}}` を設定し、本文には `{"customer":{{ customer.id | json }}}` を指定する。
+- Run code等でHTTPレスポンスのJSONから `url` を取得する。空の場合は配信せず、値がある場合だけ既存のCRM PLUSアクションでその会員にリンクを送る。招待は48時間有効。LINEのログイントークンは起動の検証に使い、新旧プロバイダーのLINE IDの相互照合には使わない。
+- 初回回答を保存するとリンクは無効になる。複数のブラウザで同時に回答しても1件のみ保存される。招待経由の回答では過去の回答を返さない。回答の編集が必要な場合は従来のShopifyマイページを利用する。
+- LINE配信テストには、まだ回答していないLINE連携済みのテスト顧客を使う。
