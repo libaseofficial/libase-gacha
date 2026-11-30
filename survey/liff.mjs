@@ -117,7 +117,8 @@ export function makeLiffSurvey({ env, secret, shopify, store, active, noCache, a
   const router = express.Router();
   const clientId = env.LIBASE_SURVEY_LINE_CHANNEL_ID;
   const liffId = env.LIBASE_SURVEY_LIFF_ID;
-  const origin = env.LIBASE_SURVEY_LIFF_ORIGIN || 'https://libase-gacha.onrender.com';
+  const allowedOrigins = (env.LIBASE_SURVEY_LIFF_ORIGIN || 'https://libase-gacha.onrender.com')
+    .split(',').map(origin => origin.trim()).filter(Boolean);
   const configured = /^\d{8,20}$/.test(clientId || '') &&
     new RegExp('^' + clientId + '-[A-Za-z0-9]+$').test(liffId || '');
   const session = configured && sessionFor(secret);
@@ -143,7 +144,7 @@ export function makeLiffSurvey({ env, secret, shopify, store, active, noCache, a
   });
 
   router.post('/session', express.json({ limit: '8kb' }), async (req, res) => {
-    if (req.get('origin') !== origin) return res.sendStatus(403);
+    if (!allowedOrigins.includes(req.get('origin'))) return res.sendStatus(403);
     const subject = await verify(req.body?.idToken, clientId);
     if (!subject) return res.status(401).json({ message: 'LINEで認証できませんでした。トークから開き直してください。' });
     if (invites) {
