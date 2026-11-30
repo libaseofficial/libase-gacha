@@ -233,6 +233,7 @@ test('LIFF endpoint requires verified identity and rechecks the active LINE link
 test('invite links are minted only by Flow and cannot select, reuse or reveal a different customer', async () => {
   const app = express();
   const origin = 'https://survey.example';
+  const previousOrigin = 'https://previous.example';
   const inviteSecret = 'invitation-test-secret-with-32-bytes';
   const intendedLine = 'U' + 'a'.repeat(32);
   let linked = intendedLine;
@@ -240,7 +241,8 @@ test('invite links are minted only by Flow and cannot select, reuse or reveal a 
   const liff = makeLiffSurvey({
     env: {
       LIBASE_SURVEY_LINE_CHANNEL_ID: '1234567890', LIBASE_SURVEY_LIFF_ID: '1234567890-AbC123',
-      LIBASE_SURVEY_LIFF_ORIGIN: origin, LIBASE_SURVEY_LINE_MODE: 'invite', LIBASE_SURVEY_INVITE_SECRET: inviteSecret
+      LIBASE_SURVEY_LIFF_ORIGIN: `${origin}, ${previousOrigin}`,
+      LIBASE_SURVEY_LINE_MODE: 'invite', LIBASE_SURVEY_INVITE_SECRET: inviteSecret
     },
     secret,
     active: (_req, _res, next) => next(), noCache: (_req, _res, next) => next(),
@@ -259,7 +261,8 @@ test('invite links are minted only by Flow and cannot select, reuse or reveal a 
     method: 'POST', headers: { 'content-type': 'application/json', origin, ...headers }, body: JSON.stringify(body)
   });
   const issue = (customer, bearer = inviteSecret) => post('/invite', { customer }, { authorization: 'Bearer ' + bearer });
-  const exchange = (invite, idToken = 'valid') => post('/session', { invite, idToken, customerId: '999' });
+  const exchange = (invite, idToken = 'valid', requestOrigin = origin) =>
+    post('/session', { invite, idToken, customerId: '999' }, { origin: requestOrigin });
   const answer = cookie => fetch(base + '/answer', { headers: { cookie } });
   try {
     assert.equal((await issue('321', 'bad')).status, 403);
@@ -268,6 +271,8 @@ test('invite links are minted only by Flow and cannot select, reuse or reveal a 
     const { hash } = new URL(url);
     const token = hash.slice('#invite='.length);
     assert.equal((await exchange(token, 'bad')).status, 401);
+    assert.equal((await exchange(token, 'valid', previousOrigin)).status, 204);
+    assert.equal((await exchange(token, 'valid', `${origin}.other.example`)).status, 403);
     assert.equal((await exchange((token[0] === 'A' ? 'B' : 'A') + token.slice(1))).status, 410);
     const cookie = (await exchange(token)).headers.get('set-cookie').split(';')[0];
     assert.deepEqual(await (await answer(cookie)).json(), { customer: '321', firstOnly: true });
