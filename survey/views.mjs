@@ -6,7 +6,11 @@ const css = `
 main{max-width:680px;margin:auto;padding:36px 18px 56px}header{margin:0 0 22px}h1{font-size:1.65rem;line-height:1.4}
 h2{font-size:1.15rem}a{color:#583d23}fieldset,section{min-width:0;background:#fff;border:1px solid #e3d8c8;
 border-radius:12px;padding:15px;margin:0 0 15px}legend{font-weight:700;padding:0 5px}small{font-weight:400;color:#645548}
-label.choice{display:flex;gap:.55rem;align-items:center;padding:7px;margin:2px 0;cursor:pointer}input{accent-color:#76502d}
+.survey-question h2{margin:0;line-height:1.45;overflow-wrap:anywhere}
+.survey-question .question-note{display:block;margin:4px 0 9px}
+label.choice{display:flex;gap:.55rem;align-items:flex-start;padding:7px;margin:2px 0;cursor:pointer}
+.choice input{flex:none;margin:.3em 0 0}
+.choice span{min-width:0;overflow-wrap:anywhere}input{accent-color:#76502d}
 button,.button{display:inline-block;background:#624525;color:#fff;border:0;border-radius:8px;font:inherit;
 font-weight:700;text-decoration:none;padding:12px 17px;cursor:pointer}select,input[type=text],textarea{font:inherit;
 border:1px solid #9d8b77;border-radius:6px;padding:6px;background:white;color:inherit}textarea{width:100%}
@@ -51,7 +55,7 @@ function fields(question, answer) {
   }
   return question.options.map(option => `<label class="choice"><input type="${question.type === 'multiple' ? 'checkbox' : 'radio'}"
 name="${question.id}" value="${option.id}"${answer?.includes(option.id) ? ' checked' : ''}
-${question.required && question.type === 'single' ? ' required' : ''}> ${escape(option.label)}</label>`).join('');
+${question.required && question.type === 'single' ? ' required' : ''}><span>${escape(option.label)}</span></label>`).join('');
 }
 
 function submittedAnswer(question, submitted) {
@@ -71,8 +75,9 @@ export function surveyPage({ config, row, token, path, message, submitted, lineM
 ${message ? `<p class="notice" role="alert">${escape(message)}</p>` : ''}
 ${row?.synced_at === null ? '<p class="notice">回答は保存済みです。反映をもう一度試すには、下の保存ボタンを押してください。</p>' : ''}
 <form action="${path}" method="post">${hidden('csrf', token)}${hidden('version', config.version)}
-${config.questions.map(question => `<fieldset><legend>${escape(question.label)}
-<small>（${question.required ? '必須' : '任意'}${question.type === 'multiple' ? '・複数選択可' : ''}）</small></legend>
+${config.questions.map(question => `<fieldset class="survey-question" aria-labelledby="question-${question.id}" aria-describedby="note-${question.id}">
+<h2 id="question-${question.id}">${escape(question.label)}</h2>
+<small class="question-note" id="note-${question.id}">${question.required ? '必須' : '任意'}${question.type === 'multiple' ? '・複数選択可' : ''}</small>
 ${fields(question, submitted ? submittedAnswer(question, submitted) : row?.answers?.[question.id])}</fieldset>`).join('')}
 <p><small>回答はLIBASEからの商品提案に利用します。大切な日は月日のみ保存します。</small></p>
 <button type="submit">${edit ? '回答を保存' : '回答を送信'}</button></form>${lineMode ? '' : `<p>${accountLink}</p>`}`, false, lineMode);
