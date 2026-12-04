@@ -192,13 +192,66 @@ test('admin rejection reason limit matches the server limit of 1000 characters',
   ctx.close();
 });
 
-test('admin locks moderated photo/product edits and renders reply text safely', async () => {
+for (const photoStatus of ['pending', 'approved', 'rejected']) {
+  test(`admin can correct the product handle and name of a ${photoStatus} photo review without changing its photo or award`, async () => {
+    const original = row(1, photoStatus, { product_id: '10019366273328' });
+    const ctx = await admin([original], { post: (url, init, state) => {
+      assert.equal(url, '/admin/api/reviews/1/edit');
+      const edit = JSON.parse(init.body);
+      state.reviews[0] = { ...state.reviews[0], product_id: edit.productId, product_name: edit.productName };
+      return response({ ok: true });
+    } });
+    const { w, state } = ctx;
+    click(w, '[data-review-id="1"] [data-review-action="edit"]');
+    const handle = w.document.getElementById('edit-review-product-id');
+    const name = w.document.getElementById('edit-review-product-name');
+    assert.equal(handle.value, original.product_id);
+    assert.equal(name.value, original.product_name);
+    assert.equal(handle.disabled, false);
+    assert.equal(name.disabled, false);
+    assert.equal(w.document.getElementById('edit-review-image-url').disabled, true);
+    assert.equal(w.document.getElementById('edit-review-photo-note').hidden, false);
+
+    handle.value = ' organic-pebble-necklace ';
+    name.value = ' Organic Pebble Necklace ';
+    await w.saveReviewEdit();
+    await tick();
+
+    const editCalls = state.calls.filter(call => call.url.endsWith('/edit'));
+    assert.equal(editCalls.length, 1);
+    assert.equal(editCalls[0].init.method, 'POST');
+    assert.deepEqual(JSON.parse(editCalls[0].init.body), {
+      authorName: original.author_name,
+      email: original.email,
+      productId: 'organic-pebble-necklace',
+      productName: 'Organic Pebble Necklace',
+      rating: original.rating,
+      status: original.status,
+      title: null,
+      body: original.body,
+      imageUrl: original.image_url
+    });
+    assert.equal(state.reviews[0].photo_status, photoStatus);
+    assert.equal(state.reviews[0].photo_awarded_points, original.photo_awarded_points);
+    assert.equal(w.document.getElementById('review-edit-modal').classList.contains('open'), false);
+    assert.deepEqual(state.alerts, ['✅ レビューを保存しました']);
+    assert.equal(w.document.querySelector('#reviews-table .review-product-link').href, 'https://libase.shop/products/organic-pebble-necklace');
+    click(w, '[data-review-id="1"] [data-review-action="edit"]');
+    assert.equal(handle.value, 'organic-pebble-necklace');
+    assert.equal(name.value, 'Organic Pebble Necklace');
+    ctx.close();
+  });
+}
+
+test('admin keeps only moderated photos locked, restores legacy photo editing and renders reply text safely', async () => {
   const ctx = await admin([row(1, 'pending', { body: '<img src=x onerror=alert(1)>' }), row(2, null)]);
   click(ctx.w, '[data-review-id="1"] [data-review-action="edit"]');
   assert.equal(ctx.w.document.getElementById('edit-review-image-url').disabled, true);
-  assert.equal(ctx.w.document.getElementById('edit-review-product-id').disabled, true);
+  assert.equal(ctx.w.document.getElementById('edit-review-product-id').disabled, false);
+  assert.equal(ctx.w.document.getElementById('edit-review-product-name').disabled, false);
   click(ctx.w, '[data-review-id="2"] [data-review-action="edit"]');
   assert.equal(ctx.w.document.getElementById('edit-review-image-url').disabled, false);
+  assert.equal(ctx.w.document.getElementById('edit-review-photo-note').hidden, true);
   click(ctx.w, '[data-review-id="1"] [data-review-action="reply"]');
   assert.equal(ctx.w.document.querySelector('#reply-review-content [onerror]'), null);
   ctx.close();

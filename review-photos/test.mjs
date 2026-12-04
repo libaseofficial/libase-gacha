@@ -75,7 +75,7 @@ before(async () => {
     );
     CREATE TABLE review_purchases (
       id BIGSERIAL PRIMARY KEY, customer_id TEXT, shop_domain TEXT, order_id TEXT,
-      order_name TEXT, product_id TEXT, product_name TEXT, purchased_at TIMESTAMPTZ DEFAULT NOW(),
+      order_name TEXT, product_id TEXT, product_name TEXT, image_url TEXT, purchased_at TIMESTAMPTZ DEFAULT NOW(),
       reviewed_at TIMESTAMPTZ, cancelled_at TIMESTAMPTZ, review_id INTEGER REFERENCES reviews(id) ON DELETE SET NULL,
       updated_at TIMESTAMPTZ DEFAULT NOW()
     );
@@ -84,7 +84,7 @@ before(async () => {
       customer_id TEXT, shop_domain TEXT, email TEXT, points INTEGER DEFAULT 0, total_earned INTEGER DEFAULT 0,
       updated_at TIMESTAMPTZ DEFAULT NOW(), PRIMARY KEY(customer_id, shop_domain)
     );
-    CREATE TABLE customer_products (customer_id TEXT, shop_domain TEXT, product_id TEXT, product_name TEXT);
+    CREATE TABLE customer_products (customer_id TEXT, shop_domain TEXT, product_id TEXT, product_name TEXT, image_url TEXT);
     CREATE TABLE point_logs (
       id BIGSERIAL PRIMARY KEY, customer_id TEXT, shop_domain TEXT, points_change INTEGER, type TEXT, reason TEXT
     );
@@ -108,6 +108,8 @@ before(async () => {
     SHOPIFY_SHOP: SHOP, normalizePermanentImageUrl: normalizeImage, console: quiet,
     normalizeReviewPhotoImageUrl
   });
+  const myOrdersRoute = source.slice(source.indexOf("app.get('/my-orders'"), source.indexOf('// 公開用景品一覧'));
+  vm.runInNewContext(myOrdersRoute, { app, pool, SHOPIFY_SHOP: SHOP, console: quiet });
   server = app.listen(0, '127.0.0.1');
   await new Promise(resolve => server.once('listening', resolve));
   origin = `http://127.0.0.1:${server.address().port}`;
@@ -152,6 +154,15 @@ async function submit(overrides = {}) {
 
 async function points() {
   return (await pool.query("SELECT points FROM customer_points WHERE customer_id = '101' AND shop_domain = $1", [SHOP])).rows[0].points;
+}
+
+async function editReview(id, overrides = {}, method = 'POST') {
+  const path = `/admin/api/reviews/${id}${method === 'POST' ? '/edit' : ''}`;
+  return request(path, { method, admin: true, body: {
+    productId: 'cross', productName: 'Cross Necklace', authorName: 'test customer',
+    email: 'verified@example.test', rating: 1, title: '使った感想', body: '実際のレビュー',
+    imageUrl: IMAGE, status: 'published', ...overrides
+  } });
 }
 
 test('new photo is pending with 0pt, verified purchase/email and a hash-only capability; bad token reveals no personal data', async () => {
@@ -356,17 +367,149 @@ test('approval rollback leaves points and photo pending if the points log cannot
   } finally { await pool.query('DROP TRIGGER test_fail_log ON point_logs; DROP FUNCTION test_fail_log();'); }
 });
 
-test('admin photo/product edit bypass is rejected but text edits and publication remain independent', async () => {
+test('both admin edit routes allow listing corrections but reject photo replacement or removal', async () => {
   await submit();
-  const base={productId:'cross',productName:'Cross Necklace',authorName:'test',email:'manual@example.test',rating:1,title:'title',body:'edited text',imageUrl:IMAGE,status:'published'};
-  for(const path of ['/admin/api/reviews/1','/admin/api/reviews/1/edit']){
-    const method=path.endsWith('/edit')?'POST':'PUT';
-    assert.equal((await request(path,{method,admin:true,body:{...base,imageUrl:IMAGE2}})).status,409);
-    assert.equal((await request(path,{method,admin:true,body:{...base,productId:'other'}})).status,409);
-    assert.equal((await request(path,{method,admin:true,body:base})).data.ok,true);
+  for (const method of ['PUT', 'POST']) {
+    const correction = { productId: `corrected-${method.toLowerCase()}`, productName: '訂正した商品名', body: 'edited text' };
+    for (const imageUrl of [IMAGE2, null]) {
+      assert.equal((await editReview(1, { ...correction, imageUrl }, method)).status, 409);
+    }
+    const saved = await editReview(1, correction, method);
+    assert.equal(saved.status, 200);
+    assert.equal(saved.data.ok, true);
+    const row = (await pool.query('SELECT product_id, product_handle, product_name, image_url, body FROM reviews WHERE id=1')).rows[0];
+    assert.deepEqual(row, {
+      product_id: 'cross', product_handle: correction.productId,
+      product_name: correction.productName, image_url: IMAGE, body: 'edited text'
+    });
   }
   assert.equal((await pool.query('SELECT photo_status FROM review_photo_moderation WHERE review_id=1')).rows[0].photo_status,'pending');
   assert.equal(await points(),100);
+});
+
+test('numeric purchase identity stays intact while corrected handles reach every listing and approval awards once', async () => {
+  const originalProductId = '10019366273328';
+  await pool.query('UPDATE review_purchases SET product_id=$1 WHERE id=1', [originalProductId]);
+  const photo = (await submit({ productId: originalProductId })).data;
+  const originalPurchase = (await pool.query('SELECT * FROM review_purchases WHERE id=1')).rows[0];
+  const originalModeration = (await pool.query('SELECT * FROM review_photo_moderation WHERE review_id=$1', [photo.reviewId])).rows[0];
+
+  const saved = await editReview(photo.reviewId, { productId: 'cross-necklace', productName: '訂正した Cross Necklace' });
+  assert.equal(saved.status, 200);
+  assert.equal(saved.data.ok, true);
+  const review = (await pool.query('SELECT product_id, product_handle, product_name, purchase_id FROM reviews WHERE id=$1', [photo.reviewId])).rows[0];
+  assert.equal(review.product_id, originalProductId);
+  assert.equal(review.product_handle, 'cross-necklace');
+  assert.equal(String(review.purchase_id), '1');
+  assert.deepEqual((await pool.query('SELECT * FROM review_purchases WHERE id=1')).rows[0], originalPurchase);
+  assert.deepEqual((await pool.query('SELECT * FROM review_photo_moderation WHERE review_id=$1', [photo.reviewId])).rows[0], originalModeration);
+  assert.equal(await points(), 100);
+
+  const admin = await request('/admin/api/reviews', { admin: true });
+  assert.equal(admin.data[0].product_id, 'cross-necklace');
+  assert.equal(admin.data[0].product_name, '訂正した Cross Necklace');
+  const listed = await request('/reviews?productId=cross-necklace');
+  assert.equal(listed.data.ok, true);
+  assert.equal(listed.data.reviews.length, 1);
+  assert.equal(listed.data.reviews[0].image_url, null);
+  assert.equal((await request(`/reviews?productId=${originalProductId}`)).data.reviews.length, 0);
+  assert.deepEqual((await request('/review-summary?productId=cross-necklace')).data, { ok: true, avg: 1, count: 1 });
+  assert.equal((await request(`/review-summary?productId=${originalProductId}`)).data.count, 0);
+  const latest = await request('/latest-reviews');
+  assert.equal(latest.data.reviews[0].product_id, 'cross-necklace');
+  assert.equal(latest.data.reviews[0].image_url, null);
+
+  assert.equal((await service.approve(photo.reviewId, { revision: 1 })).points, 1000);
+  assert.equal((await service.approve(photo.reviewId, { revision: 1 })).points, 0);
+  assert.equal(await points(), 1100);
+  assert.equal((await pool.query('SELECT count(*)::int n FROM point_logs')).rows[0].n, 1);
+  assert.equal((await request('/reviews?productId=cross-necklace')).data.reviews[0].image_url, IMAGE);
+  assert.equal((await submit({ productId: originalProductId })).status, 409);
+});
+
+for (const state of ['approved', 'rejected']) {
+  test(`${state} photo listing edits preserve moderation, points and resubmission capabilities`, async () => {
+    const photo = (await submit()).data;
+    if (state === 'approved') await service.approve(photo.reviewId, { revision: 1 });
+    else await service.reject(photo.reviewId, { revision: 1, reason: '商品全体が写る写真をお願いします。' });
+    const originalModeration = (await pool.query('SELECT * FROM review_photo_moderation WHERE review_id=$1', [photo.reviewId])).rows[0];
+    const originalPoints = await points();
+    const originalLogs = (await pool.query('SELECT * FROM point_logs ORDER BY id')).rows;
+    const originalMailCount = sent.length;
+
+    const saved = await editReview(photo.reviewId, { productId: 'corrected-cross', productName: '訂正した商品名' });
+    assert.equal(saved.status, 200);
+    assert.equal(saved.data.ok, true);
+    assert.deepEqual((await pool.query('SELECT * FROM review_photo_moderation WHERE review_id=$1', [photo.reviewId])).rows[0], originalModeration);
+    assert.equal(await points(), originalPoints);
+    assert.deepEqual((await pool.query('SELECT * FROM point_logs ORDER BY id')).rows, originalLogs);
+    assert.equal(sent.length, originalMailCount);
+    for (const imageUrl of [IMAGE2, null]) {
+      assert.equal((await editReview(photo.reviewId, { productId: 'corrected-cross', imageUrl })).status, 409);
+    }
+    const view = await service.get(photo.reviewId, photo.photoAccessToken);
+    assert.equal(view.review.photo_status, state);
+    assert.equal(view.review.photo_revision, 1);
+    if (state === 'approved') {
+      assert.equal((await service.approve(photo.reviewId, { revision: 1 })).points, 0);
+    } else {
+      const resubmitted = await service.resubmit(photo.reviewId, photo.photoAccessToken, { revision: 1, imageUrl: IMAGE2 });
+      assert.equal(resubmitted.photoRevision, 2);
+      assert.equal(resubmitted.points, 0);
+      assert.equal((await service.approve(photo.reviewId, { revision: 2 })).points, 1000);
+    }
+    assert.equal(await points(), 1100);
+    assert.equal((await pool.query('SELECT count(*)::int n FROM point_logs')).rows[0].n, 1);
+  });
+}
+
+test('editing a legacy photo listing cannot reopen the original product or issue another award', async () => {
+  await pool.query('DELETE FROM review_purchases');
+  await pool.query("INSERT INTO customer_products(customer_id,shop_domain,product_id,product_name) VALUES('101',$1,'cross','Cross Necklace')", [SHOP]);
+  const before = await request('/my-orders?customerId=101');
+  assert.equal(before.data.ok, true);
+  assert.equal(before.data.products.length, 1);
+  assert.equal(before.data.products[0].productId, 'cross');
+  const photo = (await submit({ purchaseId: null })).data;
+  await service.approve(photo.reviewId, { revision: 1 });
+  assert.equal((await editReview(photo.reviewId, { productId: 'cross-necklace' })).data.ok, true);
+  const review = (await pool.query('SELECT product_id, product_handle, purchase_id FROM reviews WHERE id=$1', [photo.reviewId])).rows[0];
+  assert.deepEqual(review, { product_id: 'cross', product_handle: 'cross-necklace', purchase_id: null });
+  assert.deepEqual((await request('/my-orders?customerId=101')).data, { ok: true, products: [] });
+  assert.equal((await submit({ purchaseId: null })).status, 409);
+  assert.equal((await request(`/admin/api/reviews/${photo.reviewId}/delete`, { method: 'POST', admin: true, body: {} })).status, 409);
+  assert.equal(await points(), 1100);
+  assert.equal((await pool.query('SELECT count(*)::int n FROM point_logs')).rows[0].n, 1);
+});
+
+test('text-only reviews remain editable and clearing an override restores the original listing', async () => {
+  const submitted = await submit({ imageUrl: null });
+  assert.equal(submitted.data.points, 500);
+  const saved = await editReview(submitted.data.reviewId, { productId: 'cross-necklace', productName: '訂正した商品名', imageUrl: IMAGE2 });
+  assert.equal(saved.data.ok, true);
+  assert.equal((await request('/reviews?productId=cross-necklace')).data.reviews[0].image_url, IMAGE2);
+  assert.equal((await pool.query('SELECT count(*)::int n FROM review_photo_moderation')).rows[0].n, 0);
+  assert.equal(await points(), 600);
+  assert.equal((await editReview(submitted.data.reviewId, { productId: 'cross', imageUrl: null })).data.ok, true);
+  assert.equal((await pool.query('SELECT product_handle FROM reviews WHERE id=$1', [submitted.data.reviewId])).rows[0].product_handle, null);
+  assert.equal((await request('/reviews?productId=cross')).data.reviews.length, 1);
+  assert.equal((await request('/reviews?productId=cross-necklace')).data.reviews.length, 0);
+  assert.equal(await points(), 600);
+});
+
+test('repeated schema initialization preserves corrected listings, original identity and historical fallback', async () => {
+  await pool.query("INSERT INTO reviews(customer_id,shop_domain,product_id,product_name,rating,body,image_url,status) VALUES('202',$1,'legacy','Legacy',5,'old',$2,'published')", [SHOP, IMAGE2]);
+  const photo = (await submit()).data;
+  assert.equal((await editReview(photo.reviewId, { productId: 'cross-necklace' })).data.ok, true);
+  const originalRows = (await pool.query('SELECT * FROM reviews ORDER BY id')).rows;
+  const originalModeration = (await pool.query('SELECT * FROM review_photo_moderation ORDER BY review_id')).rows;
+  await initializePhotoSchema(pool);
+  await initializePhotoSchema(pool);
+  assert.deepEqual((await pool.query('SELECT * FROM reviews ORDER BY id')).rows, originalRows);
+  assert.deepEqual((await pool.query('SELECT * FROM review_photo_moderation ORDER BY review_id')).rows, originalModeration);
+  assert.equal((await request('/reviews?productId=legacy')).data.reviews[0].image_url, IMAGE2);
+  assert.equal((await request('/reviews?productId=cross-necklace')).data.reviews[0].image_url, null);
+  assert.equal(await points(), 100);
 });
 
 test('moderated review deletion cannot erase the award marker and reopen a legacy purchase', async () => {

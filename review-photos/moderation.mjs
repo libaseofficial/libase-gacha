@@ -35,9 +35,12 @@ function validToken(value) {
 }
 
 export async function initializePhotoSchema(pool) {
-  const sql = await readFile(new URL('../migrations/20261128_review_photo_moderation.sql', import.meta.url), 'utf8');
+  const migrations = await Promise.all([
+    '../migrations/20261128_review_photo_moderation.sql',
+    '../migrations/20261204_review_product_handles.sql'
+  ].map(path => readFile(new URL(path, import.meta.url), 'utf8')));
   const client = await pool.connect();
-  try { await client.query(sql); }
+  try { for (const sql of migrations) await client.query(sql); }
   catch (error) {
     try { await client.query('ROLLBACK'); } catch (_) { /* preserve original error */ }
     throw error;

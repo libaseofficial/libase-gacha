@@ -445,7 +445,7 @@
       <div class="form-group" style="grid-column: span 2;">
         <label>画像URL（任意）</label>
         <input type="text" id="edit-review-image-url" placeholder="https://...">
-        <p id="edit-review-photo-note" class="photo-review-note" hidden>審査対象の写真・商品はここでは変更できません。写真の差し替えは、差し戻し後の再投稿で受け付けます。</p>
+        <p id="edit-review-photo-note" class="photo-review-note" hidden>商品ハンドル・商品名は編集できます。写真の差し替えは、差し戻し後の再投稿で受け付けます。</p>
       </div>
     </div>
     <div class="form-actions">
@@ -808,9 +808,9 @@ function openReviewEdit(id) {
   document.getElementById('edit-review-body').value = r.body || '';
   document.getElementById('edit-review-image-url').value = r.image_url || '';
   const hasPhotoModeration = ['pending', 'approved', 'rejected'].includes(r.photo_status);
-  for (const field of ['edit-review-image-url', 'edit-review-product-id', 'edit-review-product-name']) {
-    document.getElementById(field).disabled = hasPhotoModeration;
-  }
+  document.getElementById('edit-review-image-url').disabled = hasPhotoModeration;
+  document.getElementById('edit-review-product-id').disabled = false;
+  document.getElementById('edit-review-product-name').disabled = false;
   document.getElementById('edit-review-photo-note').hidden = !hasPhotoModeration;
   document.getElementById('review-edit-modal').classList.add('open');
 }

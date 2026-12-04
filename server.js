@@ -985,7 +985,7 @@ app.get('/reviews', async (req, res) => {
               CASE WHEN m.review_id IS NULL OR m.photo_status = 'approved' THEN r.image_url ELSE NULL END AS image_url,
               r.reply, r.replied_at, r.created_at
        FROM reviews r LEFT JOIN review_photo_moderation m ON m.review_id = r.id
-       WHERE r.product_id = $1 AND r.status = 'published' ORDER BY r.created_at DESC`,
+       WHERE COALESCE(r.product_handle, r.product_id) = $1 AND r.status = 'published' ORDER BY r.created_at DESC`,
       [productId]
     );
     res.json({ ok: true, reviews: result.rows });
@@ -1001,12 +1001,13 @@ app.get('/review-summary', async (req, res) => {
   }
 
   try {
+    await reviewPhotos.ensureReady();
     const result = await pool.query(
       `SELECT 
          ROUND(AVG(rating)::numeric, 1) AS avg,
          COUNT(*)::int AS count
        FROM reviews
-       WHERE product_id = $1
+       WHERE COALESCE(product_handle, product_id) = $1
          AND status = 'published'`,
       [productId]
     );
@@ -1029,6 +1030,7 @@ app.get('/admin/api/reviews', adminAuth, async (_req, res) => {
     await reviewPhotos.ensureReady();
     const result = await pool.query(
       `SELECT r.*,
+              COALESCE(r.product_handle, r.product_id) AS product_id,
               rp.order_id AS review_order_id,
               rp.order_name AS review_order_name,
               rp.purchased_at AS review_purchased_at,
@@ -1126,13 +1128,16 @@ async function saveAdminReview(req, res) {
     }
     const moderated = await client.query('SELECT review_id FROM review_photo_moderation WHERE review_id = $1', [req.params.id]);
     const previous = current.rows[0];
-    if (moderated.rows[0] && (String(previous.product_id) !== String(productId) || previous.product_name !== productName || (previous.image_url || null) !== permanentImageUrl)) {
+    if (moderated.rows[0] && (previous.image_url || null) !== permanentImageUrl) {
       await client.query('ROLLBACK');
-      return res.status(409).json({ ok: false, message: '写真審査の対象レビューは商品・写真を直接変更できません。差し戻しと再投稿から変更してください。' });
+      return res.status(409).json({ ok: false, message: '写真審査の対象レビューは写真を直接変更できません。商品ハンドル・商品名は編集できます。写真の差し替えは差し戻し後の再投稿から行ってください。' });
     }
+    // product_id and purchase_id remain the original purchase identity. Only
+    // the listing handle changes, so approval and legacy duplicate checks keep
+    // using the verified purchase even after a numeric-ID/handle correction.
     const result = await client.query(
       `UPDATE reviews
-       SET product_id = $1,
+       SET product_handle = NULLIF($1, product_id),
            product_name = $2,
            author_name = $3,
            email = $4,
@@ -1246,7 +1251,7 @@ app.get('/latest-reviews', async (req, res) => {
     await reviewPhotos.ensureReady();
     const latestResult = await pool.query(
       `SELECT 
-         r.product_id,
+         COALESCE(r.product_handle, r.product_id) AS product_id,
          r.product_name,
          r.author_name,
          r.rating,
