@@ -8,6 +8,7 @@ import crypto from 'crypto';
 import multer from 'multer';
 import fs from 'fs';
 import { registerSurvey } from './survey/router.mjs';
+import { registerMinna } from './minna/router.mjs';
 import { createLpRouter } from './lp/router.mjs';
 import { createPhotoModeration } from './review-photos/moderation.mjs';
 import { createPhotoAdminOriginGuard, registerReviewPhotoRoutes } from './review-photos/routes.mjs';
@@ -205,6 +206,7 @@ const survey = registerSurvey(app, {
   pool, shop: SHOPIFY_SHOP,
   getAccessToken: async () => { await accessTokenReady; return ACCESS_TOKEN; }
 });
+registerMinna(app, { pool });
 const legacyCors = cors();
 app.use((req, res, next) => req.path === '/lp' || req.path.startsWith('/lp/') ? next() : legacyCors(req, res, next));
 app.use((req, res, next) => {
